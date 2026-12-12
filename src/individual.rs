@@ -86,7 +86,8 @@ impl<G: Genome> Ord for Individual<G> {
 /// Populations are created either from pre-evaluated individuals
 /// ([`Self::new`]), randomly with an initializer and a fitness function
 /// ([`Self::random`]), or by batch-evaluating genomes
-/// ([`Self::evaluate`], [`Self::evaluate_par`] with the `rayon` feature).
+/// ([`Self::evaluate`], or `Self::evaluate_par` in parallel with the
+/// `rayon` feature).
 #[derive(Clone, Debug)]
 pub struct Population<G: Genome> {
     individuals: Vec<Individual<G>>,

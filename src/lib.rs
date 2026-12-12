@@ -36,13 +36,12 @@
 //! - [`Individual`] / [`Population`]: a genome paired with its *cached*
 //!   fitness. Fitness is computed once and never re-evaluated by selection
 //!   or comparisons.
-//! - [Operators](operators): [`Selector`](operators::Selector),
-//!   [`Crossover`](operators::Crossover) and [`Mutator`](operators::Mutator)
+//! - [Operators](operators): [`Selector`], [`Crossover`] and [`Mutator`]
 //!   are small, object-safe traits; the built-in implementations cover
 //!   selection (tournament, roulette, rank, …), recombination (single/multi
 //!   point, uniform, order-based) and mutation (bit-flip, swap, shuffle,
 //!   inversion, Gaussian).
-//! - [`Evolver`]: a fluent builder *and* an [`Iterator`](Iterator) of
+//! - [`Evolver`]: a fluent builder *and* an [`Iterator`] of
 //!   [`Generation`]s, with composable termination [`Criterion`]s.
 //!
 //! ## Encodings
@@ -67,7 +66,7 @@
 //! ## Feature flags
 //!
 //! - **`rayon`** — evaluates each generation's offspring in parallel and
-//!   enables [`Population::evaluate_par`]. The fitness function must then
+//!   enables `Population::evaluate_par`. The fitness function must then
 //!   be `Sync`.
 
 pub mod encoding;

@@ -1,0 +1,153 @@
+# talgene
+
+A full-featured, ergonomic genetic algorithm framework for Rust. Compose a GA
+in a handful of lines, or build your own evolution engine from interchangeable
+operators.
+
+```rust
+use talgene::prelude::*;
+use rand::rngs::StdRng;
+use rand::SeedableRng;
+
+// Fitness: higher is better. Here, the count of set bits.
+let fitness = |g: &Bits| g.count_ones() as f64;
+
+let result = Evolver::random(64, |rng| Bits::random(24, rng), fitness, StdRng::seed_from_u64(42))
+    .select(Tournament::new(3))
+    .cross(SinglePoint)
+    .mutate(BitFlip)
+    .elitism(2)
+    .max_generations(300)
+    .run();
+
+assert_eq!(result.best().fitness(), 24.0);
+```
+
+## Features
+
+- **Ergonomic**: a fluent builder (`Evolver`) that is *also* an `Iterator` of
+  generations, with composable termination criteria.
+- **Full operator set**: 7 selection, 6 crossover and 5 mutation operators out
+  of the box, plus meta-operators that pick among several at random.
+- **Three encodings**: `Bits` (binary), `Permutation` (ordering problems such
+  as TSP), `Floats` (continuous). Custom genomes implement small capability
+  traits (`Genome` + `Seq` / `BitGenome`).
+- **Performance first-class**: fitness is cached per individual and never
+  re-evaluated; an optional `rayon` feature evaluates each generation's
+  offspring in parallel.
+- **Minimal dependencies**: `rand` by default; `rayon` is opt-in.
+- **Deterministic**: every component takes a `rand` RNG, so runs are exactly
+  reproducible from a seed.
+
+## Installation
+
+```toml
+[dependencies]
+talgene = "0.1"
+rand = "0.9"
+```
+
+## Core concepts
+
+- **Genome** — plain data (`Clone + Send + Sync`). Genomes carry no evolution
+  logic of their own.
+- **Individual / Population** — a genome paired with its *cached* fitness.
+  Selection and comparisons never re-evaluate it.
+- **Operators** — `Selector`, `Crossover` and `Mutator` are small, object-safe
+  traits. Implement them to add your own; the evolver stores them as trait
+  objects.
+- **Evolver** — drives selection → recombination → mutation → evaluation each
+  generation, tracks the best individual ever seen, and stops when any of its
+  criteria fires.
+
+```text
+Evolver::random(size, init, fitness, rng)   // builder …
+    .select(..) .cross(..) .mutate(..)      // operators (all optional)
+    .elitism(k) .crossover_rate(p) .mutation_rate(p)
+    .max_generations(n) / .stop_on_fitness(t) / .stop_on_stagnation(k)
+    .run()                                  // -> RunResult
+```
+
+Without `.cross(..)`, offspring are mutated clones of a single parent; without
+`.mutate(..)`, they are exact clones. Both default rates are `1.0`.
+
+Talgene always **maximizes** fitness. For minimization objectives, negate them
+with `minimize(cost)`.
+
+## Operators
+
+### Selection
+
+| Operator | Behaviour |
+|---|---|
+| `Random` | uniform random pick (the default) |
+| `Tournament::new(size)` | `size` random contenders, fittest wins (sampled without replacement) |
+| `Roulette` | fitness-proportionate, weights auto-shifted positive |
+| `Truncation::new(k)` | uniform pick among the `k` fittest |
+| `LinearRank::new(high, low)` | probability linear in fitness *rank* — robust to scaling |
+| `StochasticUniversal` | one-pointer stochastic universal sampling |
+| `Boltzmann::new(temperature)` | `exp((f - f_max) / T)` weighting; low T exploits the fittest |
+
+### Crossover
+
+| Operator | Genome | Behaviour |
+|---|---|---|
+| `SinglePoint` | any `Seq` | swap tails after a random pivot |
+| `MultiPoint::new(points)` | any `Seq` | alternate segments at several cuts |
+| `Uniform` | any `Seq` | each gene from either parent, 50/50 |
+| `OrderCross` | `Permutation` | order crossover (OX1) |
+| `PartialMatched` | `Permutation` | partially mapped crossover (PMX) |
+| `PositionBased::new(count)` | `Permutation` | keep `count` positions, refill in parent order |
+
+> Segment-swapping crossovers (`SinglePoint`, `MultiPoint`, `Uniform`) are not
+> valid for `Permutation` genomes — use the order-based operators for ordering
+> problems.
+
+### Mutation
+
+| Operator | Genome | Behaviour |
+|---|---|---|
+| `BitFlip` | `BitGenome` | flips exactly one random bit |
+| `Swap` | any `Seq` | exchanges two distinct positions |
+| `Shuffle::new(fraction)` | any `Seq` | shuffles a segment covering `fraction` of the genome |
+| `Inversion` | any `Seq` | reverses a random segment |
+| `Gaussian::new(sigma)` | any `Seq` | adds `N(0, sigma)` noise to every gene |
+
+### Meta-operators
+
+`MetaCrossover` / `MetaMutation` hold several operators and pick one at random
+per application — useful for mixing exploration and exploitation.
+
+## Termination
+
+`max_generations(n)`, `stop_on_fitness(target)`, `stop_on_stagnation(limit)`,
+`stop_on_solution()` (pairs with `solution_when(pred)`), or an arbitrary
+predicate via `stop_when(StopWhen::new(..))`. Any combination stops the run as
+soon as one fires. Stepping generation by generation instead? Iterate the
+evolver directly:
+
+```rust
+for generation in evolver {
+    println!("gen {} best {}", generation.index(), generation.best_fitness());
+}
+```
+
+## Feature flags
+
+- **`rayon`** — evaluates each generation's offspring in parallel and enables
+  `Population::evaluate_par`. The fitness function must then be `Sync`.
+
+```toml
+talgene = { version = "0.1", features = ["rayon"] }
+```
+
+## Examples
+
+```text
+cargo run --release --example onemax    # 24-bit OneMax to the optimum
+cargo run --release --example knapsack  # 0/1 knapsack with penalty fitness
+```
+
+## License
+
+MIT

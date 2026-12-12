@@ -3,7 +3,7 @@
 //!
 //! # The evolver as an iterator
 //!
-//! [`Evolver`] is a builder *and* an [`Iterator`](std::iterator::Iterator)
+//! [`Evolver`] is a builder *and* an [`Iterator`]
 //! of [`Generation`]s. Generation 0 is the (already evaluated) starting
 //! population; every subsequent generation is bred from the previous one:
 //!
