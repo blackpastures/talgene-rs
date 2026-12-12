@@ -1,0 +1,809 @@
+//! Selection operators: choose parents from a population.
+//!
+//! Every selector implements [`Selector`], so they are interchangeable:
+//!
+//! ```
+//! use talgene::prelude::*;
+//! use rand::rngs::StdRng;
+//! use rand::SeedableRng;
+//!
+//! let mut rng = StdRng::seed_from_u64(7);
+//! let pop = Population::random(10, |rng| Bits::random(8, rng), &|g: &Bits| g.count_ones() as f64, &mut rng);
+//!
+//! let picked = Tournament::new(2).select(&pop, &mut rng);
+//! assert!(*picked.objective() >= 0.0);
+//! ```
+//!
+//! # Semantics
+//!
+//! - [`Random`]: uniform pick (the evolver's default).
+//! - [`Tournament`]: `k` random contenders, fittest wins.
+//! - [`Roulette`]: fitness-proportionate, automatically shifted to be
+//!   positive.
+//! - [`Truncation`]: uniform pick among the `k` fittest individuals.
+//! - [`LinearRank`]: selection probability linear in fitness rank.
+//! - [`StochasticUniversal`]: one pointer of the classic *n*-point wheel;
+//!   call [`Selector::select`] *n* times per generation for the full
+//!   zero-variance behaviour.
+//! - [`Boltzmann`]: temperature-controlled selection; lower temperature
+//!   concentrates on the fittest.
+//! - [`ExponentialRank`]: probability exponentially decreasing in fitness
+//!   rank — scale-free selective pressure.
+//! - [`Neighborhood`]: fittest of a geometric neighbourhood of a random
+//!   individual — local exploitation, cluster diversity.
+
+use rand::Rng;
+
+use crate::genome::{Genome, Seq};
+use crate::individual::{Individual, Population};
+
+/// Chooses one parent individual from a population.
+///
+/// The RNG type `R` is a *trait parameter* (not a generic method), which
+/// keeps the trait object-safe: the evolver stores selectors as
+/// `Box<dyn Selector<G, R> + Send + Sync>`.
+///
+/// The objective type `O` defaults to `f64` (the scalar case). The
+/// multi-objective built-ins [`ParetoTournament`](crate::multiobjective::ParetoTournament) and
+/// [`FrontSelector`](crate::multiobjective::FrontSelector) implement
+/// `Selector<G, R, Vec<f64>>`.
+pub trait Selector<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
+    /// Select one individual from `population`.
+    fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O>;
+}
+
+/// Uniform random selection — the evolver's default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Random;
+
+impl<G: Genome, R: Rng> Selector<G, R> for Random {
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let idx = rng.random_range(0..population.len());
+        &population.individuals()[idx]
+    }
+}
+
+/// Tournament selection: pick `size` random contenders, the fittest wins.
+///
+/// Contenders are sampled *without* replacement, so a tournament at least
+/// as large as the population always yields the global fittest. `size = 1`
+/// degenerates to [`Random`]; larger values increase selection pressure.
+/// Sizes above the population size are clamped to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tournament {
+    size: usize,
+}
+
+impl Tournament {
+    /// Create a tournament selector picking `size` contenders per draw.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `size < 1`.
+    #[must_use]
+    pub const fn new(size: usize) -> Self {
+        assert!(size >= 1, "tournament size must be at least 1");
+        Self { size }
+    }
+
+    /// Number of contenders per draw (clamped to the population size at
+    /// selection time).
+    #[must_use]
+    pub const fn size(&self) -> usize {
+        self.size
+    }
+}
+
+impl<G: Genome, R: Rng> Selector<G, R> for Tournament {
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let individuals = population.individuals();
+        let len = individuals.len();
+        // `size` distinct contenders; clamped so oversized tournaments just
+        // scan the whole population.
+        let k = self.size.min(len);
+        let mut best_idx = 0;
+        let mut best_fitness = f64::NEG_INFINITY;
+        for idx in rand::seq::index::sample(rng, len, k) {
+            let fitness = *individuals[idx].objective();
+            if fitness > best_fitness {
+                best_fitness = fitness;
+                best_idx = idx;
+            }
+        }
+        &individuals[best_idx]
+    }
+}
+
+/// Roulette-wheel (fitness-proportionate) selection.
+///
+/// Selection probability is proportional to fitness, automatically shifted
+/// so that all weights are positive (required when fitnesses can be zero or
+/// negative). When every weight is zero the pick is uniform.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Roulette;
+
+impl<G: Genome, R: Rng> Selector<G, R> for Roulette {
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let individuals = population.individuals();
+        let min = individuals
+            .iter()
+            .map(|i| *i.objective())
+            .fold(f64::INFINITY, f64::min);
+        let shift = if min < 0.0 { -min } else { 0.0 };
+        let weights: Vec<f64> = individuals.iter().map(|i| *i.objective() + shift).collect();
+        let idx = weighted_index(&weights, rng);
+        &individuals[idx]
+    }
+}
+
+/// Truncation selection: uniform pick among the `k` fittest individuals.
+///
+/// `k` is clamped to the population size. Classic truncation (breed only
+/// from the best half) corresponds to `k = len / 2`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Truncation {
+    k: usize,
+}
+
+impl Truncation {
+    /// Create a truncation selector drawing uniformly from the top `k`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `k < 1`.
+    #[must_use]
+    pub const fn new(k: usize) -> Self {
+        assert!(k >= 1, "truncation k must be at least 1");
+        Self { k }
+    }
+
+    /// Size of the fittest pool.
+    #[must_use]
+    pub const fn k(&self) -> usize {
+        self.k
+    }
+}
+
+impl<G: Genome, R: Rng> Selector<G, R> for Truncation {
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let sorted = population.sorted_fittest_first();
+        let k = self.k.min(sorted.len());
+        sorted[rng.random_range(0..k)]
+    }
+}
+
+/// Linear-rank selection: probability linear in fitness rank.
+///
+/// Individuals are ranked fittest-first; rank `r` (0 = fittest) gets weight
+///
+/// ```text
+/// w(r) = low + (high - low) * (n - 1 - r) / (n - 1)
+/// ```
+///
+/// with `high` for the fittest and `low` for the weakest (requires
+/// `high > low >= 0`). Fitness *values* never matter — only their order —
+/// which makes this selector robust to wildly scaled or negative fitness.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinearRank {
+    high: f64,
+    low: f64,
+}
+
+impl LinearRank {
+    /// Create a linear-rank selector.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `high > low >= 0`.
+    #[must_use]
+    pub const fn new(high: f64, low: f64) -> Self {
+        assert!(
+            high > low && low >= 0.0,
+            "linear rank requires high > low >= 0"
+        );
+        Self { high, low }
+    }
+
+    /// Weight of the fittest individual.
+    #[must_use]
+    pub const fn high(&self) -> f64 {
+        self.high
+    }
+
+    /// Weight of the weakest individual.
+    #[must_use]
+    pub const fn low(&self) -> f64 {
+        self.low
+    }
+
+    #[allow(clippy::cast_precision_loss)] // ranks and sizes are far below 2^53
+    fn weight(&self, rank: usize, n: usize) -> f64 {
+        if n <= 1 {
+            return 1.0;
+        }
+        self.low + (self.high - self.low) * (n - 1 - rank) as f64 / (n - 1) as f64
+    }
+}
+
+impl<G: Genome, R: Rng> Selector<G, R> for LinearRank {
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let sorted = population.sorted_fittest_first();
+        let n = sorted.len();
+        let weights: Vec<f64> = sorted
+            .iter()
+            .enumerate()
+            .map(|(rank, _)| self.weight(rank, n))
+            .collect();
+        let idx = weighted_index(&weights, rng);
+        sorted[idx]
+    }
+}
+
+/// Stochastic universal sampling: one randomly positioned pointer of the
+/// classic *n*-point wheel.
+///
+/// The wheel is built over fitness sorted ascending (shifted positive);
+/// pointer *i* sits at `(i + U) * spacing` where `spacing = total / n`.
+/// Calling [`Selector::select`] *n* times per generation reproduces the
+/// full zero-variance SUS behaviour (exactly one pick per wheel sector).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StochasticUniversal;
+
+impl<G: Genome, R: Rng> Selector<G, R> for StochasticUniversal {
+    #[allow(clippy::cast_precision_loss)] // population sizes are far below 2^53
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let individuals = population.individuals();
+        let n = individuals.len();
+        let min = individuals
+            .iter()
+            .map(|i| *i.objective())
+            .fold(f64::INFINITY, f64::min);
+        let shift = if min < 0.0 { -min } else { 0.0 };
+
+        // Classic SUS wheel: individuals sorted by ascending fitness,
+        // weights shifted positive.
+        let mut ascending: Vec<&Individual<G>> = individuals.iter().collect();
+        ascending.sort_unstable();
+        let weights: Vec<f64> = ascending.iter().map(|i| *i.objective() + shift).collect();
+        let total: f64 = weights.iter().sum();
+        // Uniform fallback when the wheel has no positive total (zero,
+        // negative or NaN weights must not wedge the GA loop).
+        if total <= 0.0 || total.is_nan() {
+            return ascending[rng.random_range(0..n)];
+        }
+
+        // One randomly chosen wheel sector, uniformly positioned inside it.
+        let spacing = total / n as f64;
+        let sector = rng.random_range(0..n);
+        let pointer = (sector as f64 + rng.random::<f64>()) * spacing;
+
+        let mut cumulative = 0.0;
+        for (idx, &weight) in weights.iter().enumerate() {
+            cumulative += weight;
+            if pointer < cumulative {
+                return ascending[idx];
+            }
+        }
+        ascending[n - 1]
+    }
+}
+
+/// Boltzmann (temperature-controlled) selection.
+///
+/// Selection weight of an individual with fitness `f` is `exp((f - f_max) /
+/// temperature)`. Lower temperature ⇒ more exploitation of the fittest;
+/// very high temperature ⇒ approach uniform. The temperature is fixed per
+/// selector instance — for annealing, implement a stateful [`Selector`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Boltzmann {
+    temperature: f64,
+}
+
+impl Boltzmann {
+    /// Create a Boltzmann selector.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `temperature <= 0` or not finite.
+    #[must_use]
+    pub fn new(temperature: f64) -> Self {
+        assert!(
+            temperature > 0.0 && temperature.is_finite(),
+            "temperature must be positive and finite"
+        );
+        Self { temperature }
+    }
+
+    /// The temperature.
+    #[must_use]
+    pub const fn temperature(&self) -> f64 {
+        self.temperature
+    }
+}
+
+impl<G: Genome, R: Rng> Selector<G, R> for Boltzmann {
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let sorted = population.sorted_fittest_first();
+        let f_max = *sorted[0].objective();
+        let weights: Vec<f64> = sorted
+            .iter()
+            .map(|i| ((*i.objective() - f_max) / self.temperature).exp())
+            .collect();
+        let idx = weighted_index(&weights, rng);
+        sorted[idx]
+    }
+}
+
+/// Exponential-rank selection: selection probability decays exponentially
+/// in the fitness rank.
+///
+/// Individuals are ranked fittest-first; rank `r` (0 = fittest) gets weight
+/// `c_base^r`, normalized over the population. Only the *order* of fitness
+/// values matters — like [`LinearRank`] this is scale-free and robust to
+/// wildly scaled or negative fitness — but the pressure decays geometrically
+/// instead of linearly, so `c_base` near 1 spreads pressure thinly across
+/// many ranks while `c_base` near 0 concentrates it on the top few.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExponentialRank {
+    c_base: f64,
+}
+
+impl ExponentialRank {
+    /// Create an exponential-rank selector with decay base `c_base`.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `c_base` is in `(0, 1)`.
+    #[must_use]
+    pub fn new(c_base: f64) -> Self {
+        assert!(
+            c_base > 0.0 && c_base < 1.0,
+            "exponential base must be in (0, 1)"
+        );
+        Self { c_base }
+    }
+
+    /// The decay base.
+    #[must_use]
+    pub const fn c_base(&self) -> f64 {
+        self.c_base
+    }
+}
+
+impl<G: Genome, R: Rng> Selector<G, R> for ExponentialRank {
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let sorted = population.sorted_fittest_first();
+        // Fittest-first weights: 1, c_base, c_base^2, ... (built
+        // multiplicatively so deep ranks underflow to zero gracefully).
+        let mut weights = Vec::with_capacity(sorted.len());
+        let mut w = 1.0;
+        for _ in 0..sorted.len() {
+            weights.push(w);
+            w *= self.c_base;
+        }
+        let idx = weighted_index(&weights, rng);
+        sorted[idx]
+    }
+}
+
+/// Neighborhood selection: the fittest individual among the geometric
+/// nearest neighbours of a random individual.
+///
+/// Each [`Selector::select`] call picks a random seed individual, measures
+/// Euclidean distance in gene space with every gene dimension scaled by its
+/// maximum absolute value across the population (a `MaxAbsScaler` that makes
+/// heterogeneous gene scales comparable; all-zero dimensions scale by 1),
+/// takes the `n_nearest` closest individuals (the seed itself included),
+/// and returns the fittest of that neighbourhood.
+///
+/// This emphasises *local* structure: selection favours individuals that
+/// are good inside their dense region, which promotes diversity within
+/// clusters at the risk of missing globally optimal solutions.
+///
+/// Only meaningful for genomes whose genes are `f64` (such as
+/// [`Floats`](crate::encoding::Floats)).
+///
+/// # Reference parity notes
+///
+/// The reference implementation returns a whole neighbourhood pool per
+/// call (one parent slot per individual); talgene's [`Selector`] contract
+/// picks exactly one individual per call, so this is the per-call
+/// adaptation with the same selection bias. The reference also floors
+/// `n_nearest` at 5 — that floor is preserved here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Neighborhood {
+    n_nearest: usize,
+}
+
+impl Neighborhood {
+    /// Create a neighborhood selector taking the `n_nearest` closest
+    /// individuals (seed included) per draw.
+    ///
+    /// The value is floored at 5 (reference parity) and clamped to the
+    /// population size at selection time.
+    #[must_use]
+    pub const fn new(n_nearest: usize) -> Self {
+        Self {
+            n_nearest: if n_nearest < 5 { 5 } else { n_nearest },
+        }
+    }
+
+    /// The neighbourhood size (after the floor of 5).
+    #[must_use]
+    pub const fn n_nearest(&self) -> usize {
+        self.n_nearest
+    }
+}
+
+impl<G: Seq<Gene = f64>, R: Rng> Selector<G, R> for Neighborhood {
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let individuals = population.individuals();
+        let len = individuals.len();
+        let seed = rng.random_range(0..len);
+        let k = self.n_nearest.min(len);
+
+        // MaxAbsScaler: per gene dimension, the largest absolute value in
+        // the population (0 becomes 1, so all-zero dimensions stay put).
+        let mut scale: Vec<f64> = vec![0.0; individuals[0].genome().genes().len()];
+        for ind in individuals {
+            for (s, &g) in scale.iter_mut().zip(ind.genome().genes()) {
+                *s = s.max(g.abs());
+            }
+        }
+        for s in &mut scale {
+            if *s == 0.0 {
+                *s = 1.0;
+            }
+        }
+
+        // Scaled Euclidean distance from the seed to every individual.
+        let seed_genes = individuals[seed].genome().genes();
+        let mut dists: Vec<(f64, usize)> = individuals
+            .iter()
+            .enumerate()
+            .map(|(i, ind)| (scaled_distance(seed_genes, ind.genome().genes(), &scale), i))
+            .collect();
+
+        // The k smallest distances (ties broken deterministically), then
+        // the fittest individual among them.
+        dists.select_nth_unstable_by(k - 1, |a, b| a.0.total_cmp(&b.0));
+        let mut best_idx = seed;
+        let mut best_fitness = f64::NEG_INFINITY;
+        for &(_, i) in &dists[..k] {
+            let fitness = *individuals[i].objective();
+            if fitness > best_fitness {
+                best_fitness = fitness;
+                best_idx = i;
+            }
+        }
+        &individuals[best_idx]
+    }
+}
+
+/// Scaled Euclidean distance: each dimension divided by its scale before
+/// differencing (matching the reference's `MaxAbsScaler` + `cdist`).
+fn scaled_distance(a: &[f64], b: &[f64], scale: &[f64]) -> f64 {
+    a.iter()
+        .zip(b)
+        .zip(scale)
+        .map(|((&x, &y), &s)| ((x - y) / s).powi(2))
+        .sum::<f64>()
+        .sqrt()
+}
+
+/// Cumulative-weight draw over `weights`.
+///
+/// Falls back to a uniform pick when the total is zero, negative or `NaN`
+/// (a broken fitness function must not wedge the GA loop).
+fn weighted_index<R: Rng + ?Sized>(weights: &[f64], rng: &mut R) -> usize {
+    let total: f64 = weights.iter().sum();
+    if total <= 0.0 || total.is_nan() {
+        return rng.random_range(0..weights.len());
+    }
+    let mut dart = rng.random::<f64>() * total;
+    for (idx, &w) in weights.iter().enumerate() {
+        dart -= w;
+        if dart <= 0.0 {
+            return idx;
+        }
+    }
+    weights.len() - 1
+}
+
+#[cfg(test)]
+mod tests {
+    // Tests use fixed seeds and exactly representable values, so strict
+    // float comparisons are intentional.
+    #![allow(clippy::float_cmp)]
+
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    use super::*;
+    use crate::encoding::{Bits, Floats};
+
+    fn pop_with_fitness(fitnesses: &[f64]) -> Population<Bits> {
+        Population::new(
+            fitnesses
+                .iter()
+                .enumerate()
+                .map(|(i, &f)| Individual::new(Bits::from_bools(&[i % 2 == 0]), f))
+                .collect(),
+        )
+    }
+
+    #[test]
+    #[should_panic(expected = "at least 1")]
+    fn tournament_size_zero_panics() {
+        let _ = Tournament::new(0);
+    }
+
+    #[test]
+    fn tournament_picks_fitter_of_contenders() {
+        let pop = pop_with_fitness(&[1.0, 9.0, 2.0]);
+        let mut rng = StdRng::seed_from_u64(1);
+        // size 3 = whole population ⇒ always the fittest
+        let sel = Tournament::new(3);
+        for _ in 0..10 {
+            assert_eq!(*sel.select(&pop, &mut rng).objective(), 9.0);
+        }
+    }
+
+    #[test]
+    fn random_selector_stays_in_bounds() {
+        let pop = pop_with_fitness(&[1.0, 2.0, 3.0]);
+        let mut rng = StdRng::seed_from_u64(2);
+        for _ in 0..50 {
+            let picked = Random.select(&pop, &mut rng);
+            assert!((1.0..=3.0).contains(picked.objective()));
+        }
+    }
+
+    #[test]
+    fn all_selectors_pick_valid_individuals() {
+        let pop = pop_with_fitness(&[1.0, 2.0, 3.0, 4.0]);
+        let selectors: Vec<Box<dyn Selector<Bits, StdRng> + Send + Sync>> = vec![
+            Box::new(Random),
+            Box::new(Tournament::new(2)),
+            Box::new(Roulette),
+            Box::new(Truncation::new(2)),
+            Box::new(LinearRank::new(2.0, 0.0)),
+            Box::new(StochasticUniversal),
+            Box::new(Boltzmann::new(1.0)),
+        ];
+        let mut rng = StdRng::seed_from_u64(3);
+        for sel in &selectors {
+            for _ in 0..20 {
+                let picked = sel.select(&pop, &mut rng);
+                assert!(*picked.objective() >= 1.0 && *picked.objective() <= 4.0);
+            }
+        }
+    }
+
+    #[test]
+    fn truncation_only_picks_from_top_k() {
+        let pop = pop_with_fitness(&[1.0, 2.0, 10.0, 3.0]);
+        let mut rng = StdRng::seed_from_u64(4);
+        let sel = Truncation::new(2);
+        for _ in 0..30 {
+            let f = *sel.select(&pop, &mut rng).objective();
+            assert!(
+                f == 10.0 || f == 3.0,
+                "truncation picked {f}, expected top-2"
+            );
+        }
+    }
+
+    #[test]
+    fn roulette_prefers_fitter_and_handles_negatives() {
+        let pop = pop_with_fitness(&[-5.0, 1.0, 10.0]);
+        let mut rng = StdRng::seed_from_u64(5);
+        let mut hits = [0usize; 3];
+        for _ in 0..300 {
+            let f = *Roulette.select(&pop, &mut rng).objective();
+            let idx = if f == -5.0 {
+                0
+            } else if f == 1.0 {
+                1
+            } else {
+                2
+            };
+            hits[idx] += 1;
+        }
+        assert!(
+            hits[2] > hits[0],
+            "fitter individual should be picked more often"
+        );
+        assert!(hits[2] > 0 && hits[0] + hits[1] + hits[2] == 300);
+    }
+
+    #[test]
+    fn roulette_all_zero_fitness_is_uniform() {
+        let pop = pop_with_fitness(&[0.0, 0.0, 0.0]);
+        let mut rng = StdRng::seed_from_u64(6);
+        for _ in 0..20 {
+            let f = *Roulette.select(&pop, &mut rng).objective();
+            assert_eq!(f, 0.0);
+        }
+    }
+
+    #[test]
+    fn linear_rank_weight_order() {
+        let sel = LinearRank::new(2.0, 0.0);
+        assert!(sel.weight(0, 4) > sel.weight(1, 4));
+        assert!(sel.weight(1, 4) > sel.weight(2, 4));
+        assert!((sel.weight(3, 4) - 0.0).abs() < 1e-12);
+        assert_eq!(sel.weight(0, 1), 1.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "high > low >= 0")]
+    fn linear_rank_invalid_bounds_panics() {
+        let _ = LinearRank::new(0.0, 1.0);
+    }
+
+    #[test]
+    fn boltzmann_cold_temperature_picks_fittest() {
+        let pop = pop_with_fitness(&[1.0, 2.0, 3.0]);
+        let mut rng = StdRng::seed_from_u64(8);
+        let cold = Boltzmann::new(0.01);
+        for _ in 0..20 {
+            assert_eq!(*cold.select(&pop, &mut rng).objective(), 3.0);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "positive and finite")]
+    fn boltzmann_bad_temperature_panics() {
+        let _ = Boltzmann::new(0.0);
+    }
+
+    #[test]
+    fn weighted_index_fallback_on_nan() {
+        let mut rng = StdRng::seed_from_u64(9);
+        let weights = [f64::NAN, 1.0];
+        let idx = weighted_index(&weights, &mut rng);
+        assert!(idx < weights.len());
+    }
+
+    #[test]
+    fn stochastic_universal_single_pointer_is_valid() {
+        let pop = pop_with_fitness(&[1.0, 2.0, 3.0, 4.0]);
+        let mut rng = StdRng::seed_from_u64(10);
+        let sel = StochasticUniversal;
+        for _ in 0..30 {
+            let f = *sel.select(&pop, &mut rng).objective();
+            assert!((1.0..=4.0).contains(&f));
+        }
+    }
+
+    #[test]
+    fn exponential_rank_base_validated() {
+        let ok = [0.01f64, 0.5, 0.999];
+        for c in ok {
+            assert_eq!(ExponentialRank::new(c).c_base(), c);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "must be in (0, 1)")]
+    fn exponential_rank_zero_base_panics() {
+        let _ = ExponentialRank::new(0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "must be in (0, 1)")]
+    fn exponential_rank_one_base_panics() {
+        let _ = ExponentialRank::new(1.0);
+    }
+
+    #[test]
+    fn exponential_rank_prefers_fitter() {
+        let pop = pop_with_fitness(&[1.0, 2.0, 4.0]);
+        let mut rng = StdRng::seed_from_u64(11);
+        let sel = ExponentialRank::new(0.5);
+        let mut hits = [0usize; 3];
+        for _ in 0..300 {
+            let f = *sel.select(&pop, &mut rng).objective();
+            let idx = if f == 1.0 {
+                0
+            } else if f == 2.0 {
+                1
+            } else {
+                2
+            };
+            hits[idx] += 1;
+        }
+        // Weights 1, 0.5, 0.25 (fittest first): the fittest must clearly
+        // out-draw the weakest.
+        assert!(
+            hits[2] > hits[0],
+            "fitter individual should be picked more often: {hits:?}"
+        );
+        assert_eq!(hits[0] + hits[1] + hits[2], 300);
+    }
+
+    #[test]
+    fn exponential_rank_is_seeded() {
+        let pop = pop_with_fitness(&[1.0, 3.0, 2.0]);
+        let sel = ExponentialRank::new(0.9);
+        let mut a = StdRng::seed_from_u64(12);
+        let mut b = StdRng::seed_from_u64(12);
+        for _ in 0..20 {
+            assert_eq!(
+                *sel.select(&pop, &mut a).objective(),
+                *sel.select(&pop, &mut b).objective()
+            );
+        }
+    }
+
+    fn float_pop(points: &[([f64; 2], f64)]) -> Population<Floats> {
+        Population::new(
+            points
+                .iter()
+                .map(|(g, f)| Individual::new(Floats::from_genes(g.to_vec()), *f))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn neighborhood_size_floors_at_five() {
+        assert_eq!(Neighborhood::new(0).n_nearest(), 5);
+        assert_eq!(Neighborhood::new(2).n_nearest(), 5);
+        assert_eq!(Neighborhood::new(10).n_nearest(), 10);
+    }
+
+    #[test]
+    fn neighborhood_returns_fittest_of_nearest() {
+        // Six individuals, k = min(5, 6) = 5: every individual's 5-nearest
+        // neighbourhood contains B (the global fittest), whose only rival
+        // A sits right next to it. Every draw must return B.
+        let pop = float_pop(&[
+            ([0.0, 0.0], 1.0),    // A
+            ([0.01, 0.0], 9.0),   // B — fittest
+            ([5.0, 0.0], 2.0),    // C
+            ([50.0, 0.0], 3.0),   // D
+            ([500.0, 0.0], 0.5),  // E
+            ([5000.0, 0.0], 4.0), // F
+        ]);
+        let sel = Neighborhood::new(5);
+        let mut rng = StdRng::seed_from_u64(13);
+        for _ in 0..50 {
+            assert_eq!(*sel.select(&pop, &mut rng).objective(), 9.0);
+        }
+    }
+
+    #[test]
+    fn neighborhood_is_seeded() {
+        let pop = float_pop(&[
+            ([0.0, 0.0], 1.0),
+            ([0.01, 0.0], 9.0),
+            ([5.0, 0.0], 2.0),
+            ([50.0, 0.0], 3.0),
+            ([500.0, 0.0], 0.5),
+            ([5000.0, 0.0], 4.0),
+        ]);
+        let sel = Neighborhood::new(5);
+        let mut a = StdRng::seed_from_u64(14);
+        let mut b = StdRng::seed_from_u64(14);
+        for _ in 0..20 {
+            assert_eq!(
+                *sel.select(&pop, &mut a).objective(),
+                *sel.select(&pop, &mut b).objective()
+            );
+        }
+    }
+
+    #[test]
+    fn neighborhood_handles_all_zero_dimensions() {
+        // Second gene dimension is all zeros: the 0 -> 1 scale guard must
+        // keep the distances finite.
+        let pop = float_pop(&[([0.0, 0.0], 1.0), ([0.0, 0.0], 2.0), ([1.0, 0.0], 3.0)]);
+        let sel = Neighborhood::new(1);
+        let mut rng = StdRng::seed_from_u64(15);
+        for _ in 0..10 {
+            let f = *sel.select(&pop, &mut rng).objective();
+            assert!(f.is_finite());
+        }
+    }
+}
