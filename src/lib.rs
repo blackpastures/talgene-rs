@@ -2,6 +2,7 @@
 //!
 //! A full-featured, ergonomic genetic algorithm framework.
 
+pub mod converge;
 pub mod encoding;
 pub mod evolve;
 pub mod genome;
@@ -10,6 +11,7 @@ pub mod operators;
 pub mod scalarize;
 pub mod steady_state;
 
+pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::evolve::{
     Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement, RunResult,
@@ -65,6 +67,7 @@ where
 /// Brings in the core types and the `rand` traits needed to build,
 /// seed and evaluate genomes.
 pub mod prelude {
+    pub use crate::converge::{AdaptiveRates, average_hamming_distance};
     pub use crate::encoding::{Bits, Floats, Permutation};
     pub use crate::evolve::{
         Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
