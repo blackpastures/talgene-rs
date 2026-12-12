@@ -7,6 +7,7 @@ pub mod evolve;
 pub mod genome;
 pub mod individual;
 pub mod operators;
+pub mod scalarize;
 
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::evolve::{
