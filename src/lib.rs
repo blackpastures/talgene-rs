@@ -38,15 +38,17 @@
 //!   or comparisons.
 //! - [Operators](operators): [`Selector`], [`Crossover`] and [`Mutator`]
 //!   are small, object-safe traits; the built-in implementations cover
-//!   selection (tournament, roulette, rank, …), recombination (single/multi
-//!   point, uniform, order-based) and mutation (bit-flip, swap, shuffle,
-//!   inversion, Gaussian).
+//!   selection (tournament, roulette, rank, exponential-rank,
+//!   neighborhood, …), recombination (single/multi point, uniform,
+//!   half-uniform, cycle, prefix-order, order-based) and mutation
+//!   (bit-flip, swap, shuffle, inversion, Gaussian).
 //! - [`Evolver`]: a fluent builder *and* an [`Iterator`] of
 //!   [`Generation`]s, with composable termination [`Criterion`]s.
 //! - [`Islands`]: the island model — several [`Evolver`]s evolving
 //!   independent populations in lockstep, exchanging their best individuals
-//!   through a [`Migrator`] ([`ClockwiseMigration`], [`RandomMigration`],
-//!   [`MetaMigration`]) every few generations.
+//!   through a [`Migrator`] (ring, random, fully connected, hypercube,
+//!   random-graph, star topologies; [`MetaMigration`] to mix) every few
+//!   generations.
 //! - [`AdaptiveRates`]: diversity-driven crossover/mutation probabilities.
 //!   [`average_hamming_distance`] measures how spread out a population is;
 //!   [`AdaptiveRates::adapt`] trades the two rates to keep a run exploring or
@@ -103,12 +105,14 @@ pub use crate::evolve::{
 pub use crate::genome::{BitGenome, Genome, Seq};
 pub use crate::individual::{Individual, Population};
 pub use crate::island::{
-    ClockwiseMigration, Island, Islands, MetaMigration, Migrator, RandomMigration,
+    ClockwiseMigration, FullyConnectedMigration, HypercubeMigration, Island, Islands,
+    MetaMigration, Migrator, RandomGraphMigration, RandomMigration, StarConnectedMigration,
 };
 pub use crate::operators::{
-    BitFlip, Boltzmann, Crossover, Gaussian, Inversion, LinearRank, MetaCrossover, MetaMutation,
-    MultiPoint, Mutator, OrderCross, PartialMatched, PositionBased, Random, Roulette, Selector,
-    Shuffle, SinglePoint, StochasticUniversal, Swap, Tournament, Truncation, Uniform,
+    BitFlip, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian, HalfUniform, Inversion,
+    LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint, Mutator, Neighborhood,
+    OrderCross, PartialMatched, PositionBased, PrefixOrder, Random, Roulette, Selector, Shuffle,
+    SinglePoint, StochasticUniversal, Swap, Tournament, Truncation, Uniform,
 };
 
 /// Adapt a **minimization** objective into talgene's maximize convention.
@@ -160,14 +164,15 @@ pub mod prelude {
     pub use crate::genome::{BitGenome, Genome, Seq};
     pub use crate::individual::{Individual, Population};
     pub use crate::island::{
-        ClockwiseMigration, Islands, MetaMigration, Migrator, RandomMigration,
+        ClockwiseMigration, FullyConnectedMigration, HypercubeMigration, Islands, MetaMigration,
+        Migrator, RandomGraphMigration, RandomMigration, StarConnectedMigration,
     };
     pub use crate::minimize;
     pub use crate::operators::{
-        BitFlip, Boltzmann, Crossover, Gaussian, Inversion, LinearRank, MetaCrossover,
-        MetaMutation, MultiPoint, Mutator, OrderCross, PartialMatched, PositionBased, Random,
-        Roulette, Selector, Shuffle, SinglePoint, StochasticUniversal, Swap, Tournament,
-        Truncation, Uniform,
+        BitFlip, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian, HalfUniform, Inversion,
+        LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint, Mutator, Neighborhood,
+        OrderCross, PartialMatched, PositionBased, PrefixOrder, Random, Roulette, Selector,
+        Shuffle, SinglePoint, StochasticUniversal, Swap, Tournament, Truncation, Uniform,
     };
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};

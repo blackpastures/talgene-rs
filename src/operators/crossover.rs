@@ -13,7 +13,10 @@
 //! Applied to [`Permutation`](crate::encoding::Permutation) genomes they
 //! generally produce invalid permutations, and the validating constructor
 //! panics. For ordering problems use the permutation-aware operators:
-//! [`OrderCross`], [`PartialMatched`] or [`PositionBased`].
+//! [`OrderCross`], [`PartialMatched`], [`PositionBased`], [`Cycle`] or
+//! [`PrefixOrder`]. [`HalfUniform`] works on any sequence genome with
+//! comparable genes, but — like the segment-swapping operators — may
+//! invalidate [`Permutation`](crate::encoding::Permutation) genomes.
 
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -299,6 +302,156 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PositionBased {
     }
 }
 
+/// Cycle crossover (CX), for permutation genomes.
+///
+/// The positions where the parents' gene *orders* disagree form cycles
+/// (following parent `b`'s gene at each position back to its place in
+/// parent `a`). Each cycle alternates its gene source between the parents —
+/// the first cycle takes from `a` — so both children are permutations that
+/// inherit whole cycles from either parent. CX preserves positional
+/// information that order-based operators destroy.
+///
+/// Like the other permutation crossovers, gene values are expected to be
+/// `0..len` (a [`Permutation`](crate::encoding::Permutation) of that range).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cycle;
+
+impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for Cycle {
+    fn cross(&self, a: &G, b: &G, _rng: &mut R) -> (G, G) {
+        let ga = a.genes();
+        let gb = b.genes();
+        debug_assert_eq!(
+            ga.len(),
+            gb.len(),
+            "crossover parents must have equal gene counts"
+        );
+        let len = ga.len();
+        if len < 2 {
+            return (a.clone(), b.clone());
+        }
+
+        // Position of each gene in parent `a` (last occurrence wins,
+        // matching the reference's dict semantics for malformed input).
+        let mut pos = vec![0usize; len];
+        for (i, &g) in ga.iter().enumerate() {
+            pos[g] = i;
+        }
+
+        let mut child1 = vec![0usize; len];
+        let mut child2 = vec![0usize; len];
+        let mut visited = vec![false; len];
+        let mut cycle = 0;
+        for start in 0..len {
+            if visited[start] {
+                continue;
+            }
+            // Alternate the gene source per cycle.
+            let from_a = cycle % 2 == 0;
+            let mut cur = start;
+            while !visited[cur] {
+                visited[cur] = true;
+                if from_a {
+                    child1[cur] = ga[cur];
+                    child2[cur] = gb[cur];
+                } else {
+                    child1[cur] = gb[cur];
+                    child2[cur] = ga[cur];
+                }
+                // Follow b's gene at this position to its place in a.
+                cur = pos[gb[cur]];
+            }
+            cycle += 1;
+        }
+        (G::from_genes(child1), G::from_genes(child2))
+    }
+}
+
+/// Half-uniform crossover: of the positions where the parents *differ*,
+/// exactly half are swapped between the children (the swapped positions are
+/// drawn uniformly without replacement).
+///
+/// Works on any sequence genome with comparable genes: the children differ
+/// at exactly the parents' differing positions, and each gene value is
+/// conserved across the pair. Like the segment-swapping operators, it may
+/// invalidate [`Permutation`](crate::encoding::Permutation) genomes (the
+/// reference implementation behaves the same way) — use the
+/// permutation-aware crossovers for orderings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HalfUniform;
+
+impl<G: Seq, R: Rng> Crossover<G, R> for HalfUniform
+where
+    G::Gene: PartialEq,
+{
+    fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
+        let ga = a.genes();
+        let gb = b.genes();
+        debug_assert_eq!(
+            ga.len(),
+            gb.len(),
+            "crossover parents must have equal gene counts"
+        );
+        let diffs: Vec<usize> = ga
+            .iter()
+            .zip(gb)
+            .enumerate()
+            .filter(|&(_, (x, y))| x != y)
+            .map(|(i, _)| i)
+            .collect();
+        // Fewer than two differing positions: nothing meaningful to swap.
+        if diffs.len() < 2 {
+            return (a.clone(), b.clone());
+        }
+        let mut child1 = ga.to_vec();
+        let mut child2 = gb.to_vec();
+        let n_swap = diffs.len() / 2;
+        for picked in rand::seq::index::sample(rng, diffs.len(), n_swap) {
+            let j = diffs[picked];
+            std::mem::swap(&mut child1[j], &mut child2[j]);
+        }
+        (G::from_genes(child1), G::from_genes(child2))
+    }
+}
+
+/// Prefix-order crossover (POX / DPX), for permutation genomes.
+///
+/// Two independent random cut points split each parent into a prefix and a
+/// tail. Child 1 keeps parent `a`'s prefix and fills the remaining
+/// positions with parent `b`'s genes in order (skipping genes already in
+/// the prefix); child 2 mirrors the operation with parent `b`'s prefix.
+/// Both children are permutations.
+///
+/// Like the other permutation crossovers, gene values are expected to be
+/// `0..len` (a [`Permutation`](crate::encoding::Permutation) of that range).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PrefixOrder;
+
+impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PrefixOrder {
+    fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
+        let ga = a.genes();
+        let gb = b.genes();
+        debug_assert_eq!(
+            ga.len(),
+            gb.len(),
+            "crossover parents must have equal gene counts"
+        );
+        let len = ga.len();
+        if len < 2 {
+            return (a.clone(), b.clone());
+        }
+        // Two distinct random cut points (the reference's two_indices_fast
+        // draw order: first index, then a mapped second draw that skips it).
+        let first = rng.random_range(0..len);
+        let second = rng.random_range(0..len - 1);
+        let loc1 = first;
+        let loc2 = if second < first { second } else { second + 1 };
+
+        let child1 = prefix_order(ga, gb, loc1);
+        let child2 = prefix_order(gb, ga, loc2);
+        (G::from_genes(child1), G::from_genes(child2))
+    }
+}
+
 /// Concatenate two slices into one vector.
 fn splice<T: Clone>(left: &[T], right: &[T]) -> Vec<T> {
     let mut out = Vec::with_capacity(left.len() + right.len());
@@ -389,6 +542,25 @@ fn position_based(genes: &[usize], filler: &[usize], kept: &[usize]) -> Vec<usiz
         .into_iter()
         .map(|g| g.expect("every position filled exactly once"))
         .collect()
+}
+
+/// POX core: keep `head[..cut]`, fill the rest with `tail`'s order,
+/// skipping genes already in the prefix (set-membership semantics).
+fn prefix_order(head: &[usize], tail: &[usize], cut: usize) -> Vec<usize> {
+    let n = head.len();
+    let mut out: Vec<usize> = Vec::with_capacity(n);
+    let mut seen = vec![false; n];
+    for &g in &head[..cut] {
+        out.push(g);
+        seen[g] = true;
+    }
+    for &g in tail {
+        if !seen[g] {
+            out.push(g);
+            seen[g] = true;
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -558,6 +730,9 @@ mod tests {
             Box::new(OrderCross) as Box<dyn Crossover<Permutation, StdRng>>,
             Box::new(PartialMatched) as Box<dyn Crossover<Permutation, StdRng>>,
             Box::new(PositionBased::new(3)) as Box<dyn Crossover<Permutation, StdRng>>,
+            Box::new(Cycle) as Box<dyn Crossover<Permutation, StdRng>>,
+            Box::new(HalfUniform) as Box<dyn Crossover<Permutation, StdRng>>,
+            Box::new(PrefixOrder) as Box<dyn Crossover<Permutation, StdRng>>,
         ] {
             let (c1, c2) = cx.cross(&p, &p, &mut rng);
             assert_eq!(
@@ -565,6 +740,92 @@ mod tests {
                 "{cx:?} of identical parents must return identical children"
             );
             assert_eq!(c2, p);
+        }
+    }
+
+    #[test]
+    fn cycle_keeps_valid_permutations() {
+        let mut rng = StdRng::seed_from_u64(16);
+        let a = Permutation::identity(12);
+        let b = Permutation::random(12, &mut rng);
+        for _ in 0..100 {
+            let (c1, c2) = Cycle.cross(&a, &b, &mut rng);
+            assert!(c1.is_valid(), "child1: {:?}", c1.genes());
+            assert!(c2.is_valid(), "child2: {:?}", c2.genes());
+        }
+    }
+
+    #[test]
+    fn cycle_inherits_whole_cycles() {
+        // Deterministic case: a = identity, b = reverse over 0..8. The
+        // cycles are the position pairs {0,7}, {1,6}, {2,5}, {3,4}; cycle
+        // sources alternate a, b, a, b — so both children are fully
+        // determined.
+        use crate::genome::Seq;
+        let mut rng = StdRng::seed_from_u64(17);
+        let a = Permutation::identity(8);
+        let b = Permutation::from_genes((0..8).rev().collect());
+        let (c1, c2) = Cycle.cross(&a, &b, &mut rng);
+        assert_eq!(c1.genes(), &[0, 6, 2, 4, 3, 5, 1, 7]);
+        assert_eq!(c2.genes(), &[7, 1, 5, 3, 4, 2, 6, 0]);
+    }
+
+    #[test]
+    fn half_uniform_preserves_difference_positions() {
+        let mut rng = StdRng::seed_from_u64(18);
+        let a = Bits::random(24, &mut rng);
+        let b = Bits::random(24, &mut rng);
+        let diffs = |x: &Bits, y: &Bits| -> Vec<usize> {
+            x.genes()
+                .iter()
+                .zip(y.genes())
+                .enumerate()
+                .filter(|&(_, (p, q))| p != q)
+                .map(|(i, _)| i)
+                .collect()
+        };
+        let parent_diffs = diffs(&a, &b);
+        for _ in 0..50 {
+            let (c1, c2) = HalfUniform.cross(&a, &b, &mut rng);
+            // Swapping positions between the children keeps exactly the
+            // same set of positions differing ...
+            assert_eq!(diffs(&c1, &c2), parent_diffs);
+            // ... and conserves each gene value between the pair.
+            assert_eq!(
+                c1.count_ones() + c2.count_ones(),
+                a.count_ones() + b.count_ones()
+            );
+        }
+    }
+
+    #[test]
+    fn new_crossovers_are_seeded() {
+        let mut a = StdRng::seed_from_u64(21);
+        let mut b = StdRng::seed_from_u64(21);
+        let p1 = Permutation::random(8, &mut StdRng::seed_from_u64(22));
+        let p2 = Permutation::random(8, &mut StdRng::seed_from_u64(23));
+        assert_eq!(Cycle.cross(&p1, &p2, &mut a), Cycle.cross(&p1, &p2, &mut b));
+        assert_eq!(
+            PrefixOrder.cross(&p1, &p2, &mut a),
+            PrefixOrder.cross(&p1, &p2, &mut b)
+        );
+        // HalfUniform on bits (it may invalidate permutations — see docs).
+        let g1 = Bits::random(8, &mut StdRng::seed_from_u64(22));
+        let g2 = Bits::random(8, &mut StdRng::seed_from_u64(23));
+        assert_eq!(
+            HalfUniform.cross(&g1, &g2, &mut a),
+            HalfUniform.cross(&g1, &g2, &mut b)
+        );
+    }
+    #[test]
+    fn prefix_order_keeps_valid_permutations() {
+        let mut rng = StdRng::seed_from_u64(20);
+        let a = Permutation::identity(12);
+        let b = Permutation::random(12, &mut rng);
+        for _ in 0..100 {
+            let (c1, c2) = PrefixOrder.cross(&a, &b, &mut rng);
+            assert!(c1.is_valid(), "child1: {:?}", c1.genes());
+            assert!(c2.is_valid(), "child2: {:?}", c2.genes());
         }
     }
 

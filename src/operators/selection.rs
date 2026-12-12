@@ -27,10 +27,14 @@
 //!   zero-variance behaviour.
 //! - [`Boltzmann`]: temperature-controlled selection; lower temperature
 //!   concentrates on the fittest.
+//! - [`ExponentialRank`]: probability exponentially decreasing in fitness
+//!   rank — scale-free selective pressure.
+//! - [`Neighborhood`]: fittest of a geometric neighbourhood of a random
+//!   individual — local exploitation, cluster diversity.
 
 use rand::Rng;
 
-use crate::genome::Genome;
+use crate::genome::{Genome, Seq};
 use crate::individual::{Individual, Population};
 
 /// Chooses one parent individual from a population.
@@ -325,6 +329,163 @@ impl<G: Genome, R: Rng> Selector<G, R> for Boltzmann {
     }
 }
 
+/// Exponential-rank selection: selection probability decays exponentially
+/// in the fitness rank.
+///
+/// Individuals are ranked fittest-first; rank `r` (0 = fittest) gets weight
+/// `c_base^r`, normalized over the population. Only the *order* of fitness
+/// values matters — like [`LinearRank`] this is scale-free and robust to
+/// wildly scaled or negative fitness — but the pressure decays geometrically
+/// instead of linearly, so `c_base` near 1 spreads pressure thinly across
+/// many ranks while `c_base` near 0 concentrates it on the top few.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExponentialRank {
+    c_base: f64,
+}
+
+impl ExponentialRank {
+    /// Create an exponential-rank selector with decay base `c_base`.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `c_base` is in `(0, 1)`.
+    #[must_use]
+    pub fn new(c_base: f64) -> Self {
+        assert!(
+            c_base > 0.0 && c_base < 1.0,
+            "exponential base must be in (0, 1)"
+        );
+        Self { c_base }
+    }
+
+    /// The decay base.
+    #[must_use]
+    pub const fn c_base(&self) -> f64 {
+        self.c_base
+    }
+}
+
+impl<G: Genome, R: Rng> Selector<G, R> for ExponentialRank {
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let sorted = population.sorted_fittest_first();
+        // Fittest-first weights: 1, c_base, c_base^2, ... (built
+        // multiplicatively so deep ranks underflow to zero gracefully).
+        let mut weights = Vec::with_capacity(sorted.len());
+        let mut w = 1.0;
+        for _ in 0..sorted.len() {
+            weights.push(w);
+            w *= self.c_base;
+        }
+        let idx = weighted_index(&weights, rng);
+        sorted[idx]
+    }
+}
+
+/// Neighborhood selection: the fittest individual among the geometric
+/// nearest neighbours of a random individual.
+///
+/// Each [`Selector::select`] call picks a random seed individual, measures
+/// Euclidean distance in gene space with every gene dimension scaled by its
+/// maximum absolute value across the population (a `MaxAbsScaler` that makes
+/// heterogeneous gene scales comparable; all-zero dimensions scale by 1),
+/// takes the `n_nearest` closest individuals (the seed itself included),
+/// and returns the fittest of that neighbourhood.
+///
+/// This emphasises *local* structure: selection favours individuals that
+/// are good inside their dense region, which promotes diversity within
+/// clusters at the risk of missing globally optimal solutions.
+///
+/// Only meaningful for genomes whose genes are `f64` (such as
+/// [`Floats`](crate::encoding::Floats)).
+///
+/// # Reference parity notes
+///
+/// The reference implementation returns a whole neighbourhood pool per
+/// call (one parent slot per individual); talgene's [`Selector`] contract
+/// picks exactly one individual per call, so this is the per-call
+/// adaptation with the same selection bias. The reference also floors
+/// `n_nearest` at 5 — that floor is preserved here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Neighborhood {
+    n_nearest: usize,
+}
+
+impl Neighborhood {
+    /// Create a neighborhood selector taking the `n_nearest` closest
+    /// individuals (seed included) per draw.
+    ///
+    /// The value is floored at 5 (reference parity) and clamped to the
+    /// population size at selection time.
+    #[must_use]
+    pub const fn new(n_nearest: usize) -> Self {
+        Self {
+            n_nearest: if n_nearest < 5 { 5 } else { n_nearest },
+        }
+    }
+
+    /// The neighbourhood size (after the floor of 5).
+    #[must_use]
+    pub const fn n_nearest(&self) -> usize {
+        self.n_nearest
+    }
+}
+
+impl<G: Seq<Gene = f64>, R: Rng> Selector<G, R> for Neighborhood {
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let individuals = population.individuals();
+        let len = individuals.len();
+        let seed = rng.random_range(0..len);
+        let k = self.n_nearest.min(len);
+
+        // MaxAbsScaler: per gene dimension, the largest absolute value in
+        // the population (0 becomes 1, so all-zero dimensions stay put).
+        let mut scale: Vec<f64> = vec![0.0; individuals[0].genome().genes().len()];
+        for ind in individuals {
+            for (s, &g) in scale.iter_mut().zip(ind.genome().genes()) {
+                *s = s.max(g.abs());
+            }
+        }
+        for s in &mut scale {
+            if *s == 0.0 {
+                *s = 1.0;
+            }
+        }
+
+        // Scaled Euclidean distance from the seed to every individual.
+        let seed_genes = individuals[seed].genome().genes();
+        let mut dists: Vec<(f64, usize)> = individuals
+            .iter()
+            .enumerate()
+            .map(|(i, ind)| (scaled_distance(seed_genes, ind.genome().genes(), &scale), i))
+            .collect();
+
+        // The k smallest distances (ties broken deterministically), then
+        // the fittest individual among them.
+        dists.select_nth_unstable_by(k - 1, |a, b| a.0.total_cmp(&b.0));
+        let mut best_idx = seed;
+        let mut best_fitness = f64::NEG_INFINITY;
+        for &(_, i) in &dists[..k] {
+            let fitness = individuals[i].fitness();
+            if fitness > best_fitness {
+                best_fitness = fitness;
+                best_idx = i;
+            }
+        }
+        &individuals[best_idx]
+    }
+}
+
+/// Scaled Euclidean distance: each dimension divided by its scale before
+/// differencing (matching the reference's `MaxAbsScaler` + `cdist`).
+fn scaled_distance(a: &[f64], b: &[f64], scale: &[f64]) -> f64 {
+    a.iter()
+        .zip(b)
+        .zip(scale)
+        .map(|((&x, &y), &s)| ((x - y) / s).powi(2))
+        .sum::<f64>()
+        .sqrt()
+}
+
 /// Cumulative-weight draw over `weights`.
 ///
 /// Falls back to a uniform pick when the total is zero, negative or `NaN`
@@ -354,7 +515,7 @@ mod tests {
     use rand::rngs::StdRng;
 
     use super::*;
-    use crate::encoding::Bits;
+    use crate::encoding::{Bits, Floats};
 
     fn pop_with_fitness(fitnesses: &[f64]) -> Population<Bits> {
         Population::new(
@@ -508,6 +669,136 @@ mod tests {
         for _ in 0..30 {
             let f = sel.select(&pop, &mut rng).fitness();
             assert!((1.0..=4.0).contains(&f));
+        }
+    }
+
+    #[test]
+    fn exponential_rank_base_validated() {
+        let ok = [0.01f64, 0.5, 0.999];
+        for c in ok {
+            assert_eq!(ExponentialRank::new(c).c_base(), c);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "must be in (0, 1)")]
+    fn exponential_rank_zero_base_panics() {
+        let _ = ExponentialRank::new(0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "must be in (0, 1)")]
+    fn exponential_rank_one_base_panics() {
+        let _ = ExponentialRank::new(1.0);
+    }
+
+    #[test]
+    fn exponential_rank_prefers_fitter() {
+        let pop = pop_with_fitness(&[1.0, 2.0, 4.0]);
+        let mut rng = StdRng::seed_from_u64(11);
+        let sel = ExponentialRank::new(0.5);
+        let mut hits = [0usize; 3];
+        for _ in 0..300 {
+            let f = sel.select(&pop, &mut rng).fitness();
+            let idx = if f == 1.0 {
+                0
+            } else if f == 2.0 {
+                1
+            } else {
+                2
+            };
+            hits[idx] += 1;
+        }
+        // Weights 1, 0.5, 0.25 (fittest first): the fittest must clearly
+        // out-draw the weakest.
+        assert!(
+            hits[2] > hits[0],
+            "fitter individual should be picked more often: {hits:?}"
+        );
+        assert_eq!(hits[0] + hits[1] + hits[2], 300);
+    }
+
+    #[test]
+    fn exponential_rank_is_seeded() {
+        let pop = pop_with_fitness(&[1.0, 3.0, 2.0]);
+        let sel = ExponentialRank::new(0.9);
+        let mut a = StdRng::seed_from_u64(12);
+        let mut b = StdRng::seed_from_u64(12);
+        for _ in 0..20 {
+            assert_eq!(
+                sel.select(&pop, &mut a).fitness(),
+                sel.select(&pop, &mut b).fitness()
+            );
+        }
+    }
+
+    fn float_pop(points: &[([f64; 2], f64)]) -> Population<Floats> {
+        Population::new(
+            points
+                .iter()
+                .map(|(g, f)| Individual::new(Floats::from_genes(g.to_vec()), *f))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn neighborhood_size_floors_at_five() {
+        assert_eq!(Neighborhood::new(0).n_nearest(), 5);
+        assert_eq!(Neighborhood::new(2).n_nearest(), 5);
+        assert_eq!(Neighborhood::new(10).n_nearest(), 10);
+    }
+
+    #[test]
+    fn neighborhood_returns_fittest_of_nearest() {
+        // Six individuals, k = min(5, 6) = 5: every individual's 5-nearest
+        // neighbourhood contains B (the global fittest), whose only rival
+        // A sits right next to it. Every draw must return B.
+        let pop = float_pop(&[
+            ([0.0, 0.0], 1.0),    // A
+            ([0.01, 0.0], 9.0),   // B — fittest
+            ([5.0, 0.0], 2.0),    // C
+            ([50.0, 0.0], 3.0),   // D
+            ([500.0, 0.0], 0.5),  // E
+            ([5000.0, 0.0], 4.0), // F
+        ]);
+        let sel = Neighborhood::new(5);
+        let mut rng = StdRng::seed_from_u64(13);
+        for _ in 0..50 {
+            assert_eq!(sel.select(&pop, &mut rng).fitness(), 9.0);
+        }
+    }
+
+    #[test]
+    fn neighborhood_is_seeded() {
+        let pop = float_pop(&[
+            ([0.0, 0.0], 1.0),
+            ([0.01, 0.0], 9.0),
+            ([5.0, 0.0], 2.0),
+            ([50.0, 0.0], 3.0),
+            ([500.0, 0.0], 0.5),
+            ([5000.0, 0.0], 4.0),
+        ]);
+        let sel = Neighborhood::new(5);
+        let mut a = StdRng::seed_from_u64(14);
+        let mut b = StdRng::seed_from_u64(14);
+        for _ in 0..20 {
+            assert_eq!(
+                sel.select(&pop, &mut a).fitness(),
+                sel.select(&pop, &mut b).fitness()
+            );
+        }
+    }
+
+    #[test]
+    fn neighborhood_handles_all_zero_dimensions() {
+        // Second gene dimension is all zeros: the 0 -> 1 scale guard must
+        // keep the distances finite.
+        let pop = float_pop(&[([0.0, 0.0], 1.0), ([0.0, 0.0], 2.0), ([1.0, 0.0], 3.0)]);
+        let sel = Neighborhood::new(1);
+        let mut rng = StdRng::seed_from_u64(15);
+        for _ in 0..10 {
+            let f = sel.select(&pop, &mut rng).fitness();
+            assert!(f.is_finite());
         }
     }
 }

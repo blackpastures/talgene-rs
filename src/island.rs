@@ -33,9 +33,17 @@
 //! A migration round replaces one *random* member of each receiving island
 //! with a clone of a donor's best individual (clones carry their cached
 //! fitness, which stays valid because fitness is a pure function of the
-//! genome). Implement [`Migrator`] for your own policy, or use the built-ins
-//! [`ClockwiseMigration`] (ring topology) and [`RandomMigration`] (shuffled
-//! donors), mixed with [`MetaMigration`].
+//! genome). Implement [`Migrator`] for your own policy, or use the
+//! built-ins:
+//!
+//! - [`ClockwiseMigration`] (ring) and [`RandomMigration`] (shuffled
+//!   donors): gate *per island*, replace a *random* member.
+//! - [`FullyConnectedMigration`], [`HypercubeMigration`],
+//!   [`RandomGraphMigration`], [`StarConnectedMigration`]: gate the *whole
+//!   round* with one draw, replace the receiver's *worst* member
+//!   (reference-implementation semantics).
+//!
+//! All of them can be mixed with [`MetaMigration`].
 //!
 //! With the `rayon` feature enabled, islands are stepped in parallel (the
 //! fitness function must then be `Send + Sync` and the RNG `Send`).
@@ -190,6 +198,216 @@ impl<G: Genome, R: Rng> Migrator<G, R> for RandomMigration {
                 let idx = rng.random_range(0..island.population().len());
                 island.population_mut().replace(idx, donor);
             }
+        }
+    }
+}
+
+/// Fully connected migration: every island's best is sent to **every**
+/// other island, each receiver dropping its *worst* member.
+///
+/// The whole round is gated by a single probability draw (unlike
+/// [`ClockwiseMigration`] / [`RandomMigration`], which gate per island).
+#[derive(Clone, Copy, Debug)]
+pub struct FullyConnectedMigration {
+    probability: f64,
+}
+
+impl FullyConnectedMigration {
+    /// Create a fully connected migration policy.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `probability` is not in `[0, 1]`.
+    #[must_use]
+    pub const fn new(probability: f64) -> Self {
+        assert!(
+            probability >= 0.0 && probability <= 1.0,
+            "migration probability must be in [0, 1]"
+        );
+        Self { probability }
+    }
+
+    /// The per-round migration probability.
+    #[must_use]
+    pub const fn probability(&self) -> f64 {
+        self.probability
+    }
+}
+
+impl<G: Genome, R: Rng> Migrator<G, R> for FullyConnectedMigration {
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R) {
+        let n = islands.len();
+        if n < 2 || rng.random::<f64>() >= self.probability {
+            return;
+        }
+        for (src, donor) in bests.iter().enumerate() {
+            for (dst, island) in islands.iter_mut().enumerate() {
+                if src == dst {
+                    continue;
+                }
+                let idx = island.population().worst_index();
+                island.population_mut().replace(idx, donor.clone());
+            }
+        }
+    }
+}
+
+/// Hypercube migration: for `2^d` islands, every island sends its best to
+/// the `d` islands whose IDs differ from its own in exactly one binary
+/// bit; each receiver drops its *worst* member.
+///
+/// When the island count is **not** a power of two, the round falls back
+/// to [`ClockwiseMigration`] (ring) so gene flow is preserved — parity
+/// with the reference implementation. The whole round is gated by a
+/// single probability draw.
+#[derive(Clone, Copy, Debug)]
+pub struct HypercubeMigration {
+    probability: f64,
+}
+
+impl HypercubeMigration {
+    /// Create a hypercube migration policy.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `probability` is not in `[0, 1]`.
+    #[must_use]
+    pub const fn new(probability: f64) -> Self {
+        assert!(
+            probability >= 0.0 && probability <= 1.0,
+            "migration probability must be in [0, 1]"
+        );
+        Self { probability }
+    }
+
+    /// The per-round migration probability.
+    #[must_use]
+    pub const fn probability(&self) -> f64 {
+        self.probability
+    }
+}
+
+impl<G: Genome, R: Rng> Migrator<G, R> for HypercubeMigration {
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R) {
+        let n = islands.len();
+        if n < 2 || rng.random::<f64>() >= self.probability {
+            return;
+        }
+        if n & (n - 1) != 0 {
+            // Not a power of two: preserve gene flow via the ring fallback.
+            ClockwiseMigration::new(1.0).migrate(bests, islands, rng);
+            return;
+        }
+        let dimension = usize::BITS - n.leading_zeros() - 1;
+        for (src, donor) in bests.iter().enumerate() {
+            for bit in 0..dimension {
+                let dst = src ^ (1 << bit);
+                let idx = islands[dst].population().worst_index();
+                islands[dst].population_mut().replace(idx, donor.clone());
+            }
+        }
+    }
+}
+
+/// Random graph migration: each round, every ordered island pair is
+/// connected independently with probability ½ (no self-links), and every
+/// connected pair exchanges its best — receivers drop their *worst*
+/// member. The graph is redrawn every round.
+///
+/// The whole round is gated by a single probability draw.
+#[derive(Clone, Copy, Debug)]
+pub struct RandomGraphMigration {
+    probability: f64,
+}
+
+impl RandomGraphMigration {
+    /// Create a random graph migration policy.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `probability` is not in `[0, 1]`.
+    #[must_use]
+    pub const fn new(probability: f64) -> Self {
+        assert!(
+            probability >= 0.0 && probability <= 1.0,
+            "migration probability must be in [0, 1]"
+        );
+        Self { probability }
+    }
+
+    /// The per-round migration probability.
+    #[must_use]
+    pub const fn probability(&self) -> f64 {
+        self.probability
+    }
+}
+
+impl<G: Genome, R: Rng> Migrator<G, R> for RandomGraphMigration {
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R) {
+        let n = islands.len();
+        if n < 2 || rng.random::<f64>() >= self.probability {
+            return;
+        }
+        for (src, donor) in bests.iter().enumerate() {
+            for (dst, island) in islands.iter_mut().enumerate() {
+                if src == dst {
+                    continue;
+                }
+                if rng.random::<bool>() {
+                    let idx = island.population().worst_index();
+                    island.population_mut().replace(idx, donor.clone());
+                }
+            }
+        }
+    }
+}
+
+/// Star connected migration: each round, one island is chosen uniformly
+/// at random as **hub**; the hub's best is sent to every other island,
+/// each receiver dropping its *worst* member.
+///
+/// The whole round is gated by a single probability draw.
+#[derive(Clone, Copy, Debug)]
+pub struct StarConnectedMigration {
+    probability: f64,
+}
+
+impl StarConnectedMigration {
+    /// Create a star connected migration policy.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `probability` is not in `[0, 1]`.
+    #[must_use]
+    pub const fn new(probability: f64) -> Self {
+        assert!(
+            probability >= 0.0 && probability <= 1.0,
+            "migration probability must be in [0, 1]"
+        );
+        Self { probability }
+    }
+
+    /// The per-round migration probability.
+    #[must_use]
+    pub const fn probability(&self) -> f64 {
+        self.probability
+    }
+}
+
+impl<G: Genome, R: Rng> Migrator<G, R> for StarConnectedMigration {
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R) {
+        let n = islands.len();
+        if n < 2 || rng.random::<f64>() >= self.probability {
+            return;
+        }
+        let hub = rng.random_range(0..n);
+        let donor = &bests[hub];
+        for (dst, island) in islands.iter_mut().enumerate() {
+            if dst == hub {
+                continue;
+            }
+            let idx = island.population().worst_index();
+            island.population_mut().replace(idx, donor.clone());
         }
     }
 }
@@ -706,6 +924,10 @@ mod tests {
         let mut islands = views(&mut pops);
         ClockwiseMigration::new(0.0).migrate(&donors, &mut islands, &mut rng);
         RandomMigration::new(0.0).migrate(&donors, &mut views(&mut pops), &mut rng);
+        FullyConnectedMigration::new(0.0).migrate(&donors, &mut views(&mut pops), &mut rng);
+        HypercubeMigration::new(0.0).migrate(&donors, &mut views(&mut pops), &mut rng);
+        RandomGraphMigration::new(0.0).migrate(&donors, &mut views(&mut pops), &mut rng);
+        StarConnectedMigration::new(0.0).migrate(&donors, &mut views(&mut pops), &mut rng);
 
         let after: Vec<(f64, Bits)> = pops
             .iter()
@@ -717,6 +939,146 @@ mod tests {
             })
             .collect();
         assert_eq!(before, after);
+    }
+
+    #[test]
+    #[should_panic(expected = "must be in [0, 1]")]
+    fn topology_probability_validated() {
+        let _ = FullyConnectedMigration::new(1.5);
+        let _ = HypercubeMigration::new(-0.1);
+        let _ = RandomGraphMigration::new(2.0);
+        let _ = StarConnectedMigration::new(f64::NAN);
+    }
+
+    #[test]
+    fn worst_index_points_at_the_first_least_fit() {
+        let p = pop(&[3.0, 1.0, 2.0, 1.0]);
+        // Ties resolve to the first occurrence, matching `worst()`.
+        assert_eq!(p.worst_index(), 1);
+        assert_eq!(
+            p.individuals()[p.worst_index()].fitness(),
+            p.worst().fitness()
+        );
+    }
+
+    #[test]
+    fn fully_connected_replaces_worst_sequentially() {
+        let mut rng = StdRng::seed_from_u64(20);
+        let mut pops = vec![pop(&[1.0, 0.5]), pop(&[2.0, 0.1]), pop(&[3.0, 0.2])];
+        let donors = bests(&pops); // 1.0, 2.0, 3.0
+        FullyConnectedMigration::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
+
+        // Donors arrive in source order and each replaces the receiver's
+        // current worst, so the final multisets are exactly:
+        //   island 0: [3.0, 2.0], island 1: [2.0, 3.0], island 2: [3.0, 2.0].
+        for island in &pops {
+            let mut fitnesses: Vec<f64> = island
+                .individuals()
+                .iter()
+                .map(Individual::fitness)
+                .collect();
+            fitnesses.sort_by(f64::total_cmp);
+            assert_eq!(fitnesses, vec![2.0, 3.0]);
+        }
+    }
+
+    #[test]
+    fn hypercube_exchanges_across_bit_flips() {
+        let mut rng = StdRng::seed_from_u64(21);
+        // Four singleton islands (IDs 0..=3): island i sends its best to
+        // i^1 and i^2, in (source, bit) order. The last donor to target an
+        // island wins: island 0 ← donor 2 (30.0), island 1 ← donor 3
+        // (40.0), island 2 ← donor 3 (40.0), island 3 ← donor 2 (30.0).
+        let mut pops = vec![pop(&[10.0]), pop(&[20.0]), pop(&[30.0]), pop(&[40.0])];
+        let donors = bests(&pops);
+        HypercubeMigration::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
+
+        let got: Vec<f64> = pops.iter().map(|p| p.individuals()[0].fitness()).collect();
+        assert_eq!(got, vec![30.0, 40.0, 40.0, 30.0]);
+    }
+
+    #[test]
+    fn hypercube_falls_back_to_ring_for_non_power_of_two() {
+        let mut rng = StdRng::seed_from_u64(22);
+        let mut pops = vec![pop(&[1.0]), pop(&[2.0, 0.5]), pop(&[3.0, 0.1])];
+        let donors = bests(&pops); // 1.0, 2.0, 3.0
+        HypercubeMigration::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
+
+        // 3 islands: ring fallback — island i receives island i-1's best
+        // (positions are random, membership is not).
+        assert!(pops[0].individuals().iter().any(|i| i.fitness() == 3.0));
+        assert!(pops[1].individuals().iter().any(|i| i.fitness() == 1.0));
+        assert!(pops[2].individuals().iter().any(|i| i.fitness() == 2.0));
+    }
+
+    #[test]
+    fn random_graph_only_exchanges_linked_islands() {
+        let mut rng = StdRng::seed_from_u64(23);
+        let mut pops = vec![pop(&[10.0]), pop(&[20.0])];
+        let donors = bests(&pops);
+        RandomGraphMigration::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
+
+        // Each ordered pair is linked independently; whatever happened, an
+        // island can only hold its own best or the other's.
+        for p in &pops {
+            let f = p.individuals()[0].fitness();
+            assert!(f == 10.0 || f == 20.0, "unexpected fitness {f}");
+        }
+        assert_eq!(pops.iter().map(Population::len).sum::<usize>(), 2);
+    }
+
+    #[test]
+    fn star_hub_donates_to_everyone_else() {
+        let mut rng = StdRng::seed_from_u64(24);
+        let mut pops = vec![pop(&[1.0, 0.5]), pop(&[2.0, 0.1]), pop(&[3.0, 0.2])];
+        let fitness = |p: &Population<Bits>| -> Vec<f64> {
+            let mut v: Vec<f64> = p.individuals().iter().map(Individual::fitness).collect();
+            v.sort_by(f64::total_cmp);
+            v
+        };
+        let before: Vec<Vec<f64>> = pops.iter().map(fitness).collect();
+        let donors = bests(&pops);
+        StarConnectedMigration::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
+
+        // Exactly one island — the hub — is untouched; every other island
+        // gained a clone of the hub's best.
+        let untouched: Vec<usize> = (0..3).filter(|&i| fitness(&pops[i]) == before[i]).collect();
+        assert_eq!(untouched.len(), 1, "exactly one hub: {untouched:?}");
+        let hub = untouched[0];
+        let donor_fitness = donors[hub].fitness();
+        for (i, p) in pops.iter().enumerate() {
+            if i != hub {
+                assert!(
+                    p.individuals().iter().any(|x| x.fitness() == donor_fitness),
+                    "island {i} missed the hub's best"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn topology_migrations_are_seeded() {
+        let mk = || vec![pop(&[1.0, 0.5]), pop(&[2.0, 0.1]), pop(&[3.0, 0.2])];
+        let mut pops_a = mk();
+        let mut pops_b = mk();
+        let donors_a = bests(&pops_a);
+        let donors_b = bests(&pops_b);
+        let mut rng_a = StdRng::seed_from_u64(25);
+        let mut rng_b = StdRng::seed_from_u64(25);
+        RandomGraphMigration::new(1.0).migrate(&donors_a, &mut views(&mut pops_a), &mut rng_a);
+        RandomGraphMigration::new(1.0).migrate(&donors_b, &mut views(&mut pops_b), &mut rng_b);
+        for (a, b) in pops_a.iter().zip(&pops_b) {
+            assert_eq!(
+                a.individuals()
+                    .iter()
+                    .map(Individual::fitness)
+                    .collect::<Vec<_>>(),
+                b.individuals()
+                    .iter()
+                    .map(Individual::fitness)
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 
     #[test]

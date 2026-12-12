@@ -54,16 +54,19 @@ mod mutation;
 mod selection;
 
 pub use crossover::{
-    Crossover, MultiPoint, OrderCross, PartialMatched, PositionBased, SinglePoint, Uniform,
+    Crossover, Cycle, HalfUniform, MultiPoint, OrderCross, PartialMatched, PositionBased,
+    PrefixOrder, SinglePoint, Uniform,
 };
 pub use mutation::{BitFlip, Gaussian, Inversion, Mutator, Shuffle, Swap};
 pub use selection::{
-    Boltzmann, LinearRank, Random, Roulette, Selector, StochasticUniversal, Tournament, Truncation,
+    Boltzmann, ExponentialRank, LinearRank, Neighborhood, Random, Roulette, Selector,
+    StochasticUniversal, Tournament, Truncation,
 };
 
 use rand::Rng;
 
 use crate::genome::{Genome, Seq};
+use crate::individual::{Individual, Population};
 
 /// A crossover that picks one of several [`Crossover`]s uniformly at
 /// random per call.
@@ -173,8 +176,66 @@ impl<G: Seq, R: Rng> Mutator<G, R> for MetaMutation<G, R> {
     }
 }
 
+/// A selection that picks one of several [`Selector`]s uniformly at random
+/// per call.
+///
+/// Mirrors [`MetaCrossover`] / [`MetaMutation`] for the selection stage.
+pub struct MetaSelector<G: Genome, R: Rng> {
+    operators: Vec<Box<dyn Selector<G, R> + Send + Sync>>,
+}
+
+// Manual impl: the derive would add an `R: Debug` bound that the
+// `Selector` supertrait then demands at every use site.
+impl<G: Genome, R: Rng> std::fmt::Debug for MetaSelector<G, R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MetaSelector")
+            .field("operators", &self.operators)
+            .finish()
+    }
+}
+
+impl<G: Genome, R: Rng> MetaSelector<G, R> {
+    /// Create a meta-selector from a non-empty list of operators.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `operators` is empty.
+    #[must_use]
+    pub fn new(operators: Vec<Box<dyn Selector<G, R> + Send + Sync>>) -> Self {
+        assert!(
+            !operators.is_empty(),
+            "meta-selection needs at least one operator"
+        );
+        Self { operators }
+    }
+
+    /// Number of bundled operators.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.operators.len()
+    }
+
+    /// Whether no operators are bundled. Always false (empty lists are
+    /// rejected); kept for completeness.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.operators.is_empty()
+    }
+}
+
+impl<G: Genome, R: Rng> Selector<G, R> for MetaSelector<G, R> {
+    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let idx = rng.random_range(0..self.operators.len());
+        self.operators[idx].select(population, rng)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    // Tests use fixed seeds and exactly representable fitness values, so
+    // strict float comparisons are intentional.
+    #![allow(clippy::float_cmp)]
+
     use rand::SeedableRng;
     use rand::rngs::StdRng;
 
@@ -191,6 +252,55 @@ mod tests {
     #[should_panic(expected = "at least one operator")]
     fn empty_meta_mutation_panics() {
         let _ = MetaMutation::<Bits, StdRng>::new(vec![]);
+    }
+
+    #[test]
+    #[should_panic(expected = "at least one operator")]
+    fn empty_meta_selector_panics() {
+        let _ = MetaSelector::<Bits, StdRng>::new(vec![]);
+    }
+
+    #[test]
+    fn meta_selector_picks_bundled_operators() {
+        let mut rng = StdRng::seed_from_u64(4);
+        let pop = Population::new(vec![
+            Individual::new(Bits::from_bools(&[true]), 1.0),
+            Individual::new(Bits::from_bools(&[false]), 2.0),
+        ]);
+        let sel = MetaSelector::<Bits, _>::new(vec![
+            Box::new(Tournament::new(2)) as Box<dyn Selector<Bits, StdRng> + Send + Sync>,
+            Box::new(Random),
+        ]);
+        assert_eq!(sel.len(), 2);
+        assert!(!sel.is_empty());
+        for _ in 0..20 {
+            let f = sel.select(&pop, &mut rng).fitness();
+            assert!(f == 1.0 || f == 2.0);
+        }
+    }
+
+    #[test]
+    fn meta_selector_is_seeded() {
+        let mut a = StdRng::seed_from_u64(5);
+        let mut b = StdRng::seed_from_u64(5);
+        let pop = Population::new(vec![
+            Individual::new(Bits::from_bools(&[true]), 1.0),
+            Individual::new(Bits::from_bools(&[false]), 2.0),
+        ]);
+        let mk = || {
+            MetaSelector::<Bits, _>::new(vec![
+                Box::new(Tournament::new(2)) as Box<dyn Selector<Bits, StdRng> + Send + Sync>,
+                Box::new(Random),
+            ])
+        };
+        let x = mk();
+        let y = mk();
+        for _ in 0..20 {
+            assert_eq!(
+                x.select(&pop, &mut a).fitness(),
+                y.select(&pop, &mut b).fitness()
+            );
+        }
     }
 
     #[test]

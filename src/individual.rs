@@ -236,6 +236,21 @@ impl<G: Genome> Population<G> {
             .expect("population is not empty")
     }
 
+    /// The index of the least fit individual (the first one on ties).
+    ///
+    /// # Panics
+    ///
+    /// Panics if the population is empty.
+    #[must_use]
+    pub fn worst_index(&self) -> usize {
+        self.individuals
+            .iter()
+            .enumerate()
+            .min_by(|a, b| a.1.cmp(b.1))
+            .map(|(idx, _)| idx)
+            .expect("population is not empty")
+    }
+
     /// The best fitness in the population (higher is better).
     ///
     /// # Panics
