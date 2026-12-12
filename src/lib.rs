@@ -8,6 +8,7 @@ pub mod genome;
 pub mod individual;
 pub mod operators;
 pub mod scalarize;
+pub mod steady_state;
 
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::evolve::{
@@ -23,6 +24,7 @@ pub use crate::operators::{
     Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal,
     Swap, Tournament, Truncation, Uniform,
 };
+pub use crate::steady_state::SteadyStateEvolver;
 
 /// Adapt a **minimization** objective into talgene's maximize convention.
 ///
@@ -78,6 +80,7 @@ pub mod prelude {
         Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
         StochasticUniversal, Swap, Tournament, Truncation, Uniform,
     };
+    pub use crate::steady_state::SteadyStateEvolver;
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};
 }
