@@ -451,6 +451,42 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
         self
     }
 
+    /// Update the crossover probability in place.
+    ///
+    /// Unlike the [`crossover_rate`](Self::crossover_rate) builder, this takes
+    /// `&mut self` so the rate can be changed between generations — the hook
+    /// adaptive schemes such as
+    /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `rate` is outside `[0.0, 1.0]` or not finite.
+    pub fn set_crossover_rate(&mut self, rate: f64) {
+        assert!(
+            rate.is_finite() && (0.0..=1.0).contains(&rate),
+            "crossover rate must be within [0, 1]"
+        );
+        self.crossover_rate = rate;
+    }
+
+    /// Update the mutation probability in place.
+    ///
+    /// Unlike the [`mutation_rate`](Self::mutation_rate) builder, this takes
+    /// `&mut self` so the rate can be changed between generations — the hook
+    /// adaptive schemes such as
+    /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `rate` is outside `[0.0, 1.0]` or not finite.
+    pub fn set_mutation_rate(&mut self, rate: f64) {
+        assert!(
+            rate.is_finite() && (0.0..=1.0).contains(&rate),
+            "mutation rate must be within [0, 1]"
+        );
+        self.mutation_rate = rate;
+    }
+
     /// Number of top individuals carried over unchanged into the next
     /// generation (default `0`). Clamped to the population size.
     #[must_use]

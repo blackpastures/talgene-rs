@@ -47,6 +47,10 @@
 //!   independent populations in lockstep, exchanging their best individuals
 //!   through a [`Migrator`] ([`ClockwiseMigration`], [`RandomMigration`],
 //!   [`MetaMigration`]) every few generations.
+//! - [`AdaptiveRates`]: diversity-driven crossover/mutation probabilities.
+//!   [`average_hamming_distance`] measures how spread out a population is;
+//!   [`AdaptiveRates::adapt`] trades the two rates to keep a run exploring or
+//!   converging as that diversity changes.
 //!
 //! ## Encodings
 //!
@@ -73,6 +77,7 @@
 //!   enables `Population::evaluate_par`, and steps the [`Islands`] in
 //!   parallel. The fitness function must then be `Send + Sync`.
 
+pub mod converge;
 pub mod encoding;
 pub mod evolve;
 pub mod genome;
@@ -80,6 +85,7 @@ pub mod individual;
 pub mod island;
 pub mod operators;
 
+pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::evolve::{
     Criterion, Evolver, FitnessTarget, Generation, MaxGenerations, NoImprovement, RunResult,
@@ -136,6 +142,7 @@ where
 /// [`minimize`] adapter, and the `rand` traits/types needed to seed an
 /// [`Evolver`].
 pub mod prelude {
+    pub use crate::converge::{AdaptiveRates, average_hamming_distance};
     pub use crate::encoding::{Bits, Floats, Permutation};
     pub use crate::evolve::{
         Criterion, Evolver, FitnessTarget, Generation, MaxGenerations, NoImprovement, RunResult,
