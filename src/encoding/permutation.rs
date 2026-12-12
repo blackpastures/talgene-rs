@@ -18,6 +18,9 @@ use crate::genome::{Genome, Seq};
 /// [`debug_assert`]s at construction and in debug builds of tests;
 /// [`Self::is_valid`] can be checked explicitly in release builds.
 ///
+/// Note: with the `serde` feature, deserialization does *not* re-check
+/// validity — run [`Self::is_valid`] on data from an untrusted source.
+///
 /// ```
 /// use talgene::prelude::*;
 ///
@@ -26,6 +29,7 @@ use crate::genome::{Genome, Seq};
 /// assert_eq!(p.genes(), &[0, 1, 2, 3, 4]);
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Permutation(Vec<usize>);
 
 impl Permutation {

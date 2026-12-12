@@ -81,6 +81,9 @@
 //! - **`rayon`** — evaluates each generation's offspring in parallel,
 //!   enables `Population::evaluate_par`, and steps the [`Islands`] in
 //!   parallel. The fitness function must then be `Send + Sync`.
+//! - **`serde`** — derives `Serialize`/`Deserialize` for the built-in
+//!   encodings ([`Bits`], [`Permutation`], [`Floats`]) plus [`Individual`]
+//!   and [`Population`], so runs and populations can be saved and resumed.
 
 pub mod converge;
 pub mod encoding;

@@ -23,6 +23,7 @@ use crate::genome::{Genome, Seq};
 /// assert!(x.genes().iter().all(|&g| (-1.0..1.0).contains(&g)));
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Floats(Vec<f64>);
 
 impl Floats {

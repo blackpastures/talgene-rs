@@ -17,6 +17,7 @@ use crate::genome::Genome;
 /// ascending order, i.e. `sort()` puts the best individual at the end).
 /// `NaN` fitnesses compare as equal.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Individual<G: Genome> {
     genome: G,
     fitness: f64,
@@ -89,6 +90,7 @@ impl<G: Genome> Ord for Individual<G> {
 /// ([`Self::evaluate`], or `Self::evaluate_par` in parallel with the
 /// `rayon` feature).
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Population<G: Genome> {
     individuals: Vec<Individual<G>>,
 }

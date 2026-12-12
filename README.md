@@ -141,6 +141,14 @@ for generation in evolver {
 talgene = { version = "0.1", features = ["rayon"] }
 ```
 
+- **`serde`** — derives `Serialize`/`Deserialize` for the built-in encodings
+  (`Bits`, `Permutation`, `Floats`) and for `Individual`/`Population`, so
+  populations can be saved to disk and a run resumed from them.
+
+```toml
+talgene = { version = "0.1", features = ["serde"] }
+```
+
 ## Examples
 
 ```text
