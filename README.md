@@ -156,6 +156,17 @@ cargo run --release --example onemax    # 24-bit OneMax to the optimum
 cargo run --release --example knapsack  # 0/1 knapsack with penalty fitness
 ```
 
+## Benchmarks
+
+Criterion benchmarks cover end-to-end run times (`benches/evolution.rs`),
+per-operator costs (`benches/operators.rs`), and serial vs parallel
+evaluation (`benches/parallel.rs`, needs `--features rayon`):
+
+```text
+cargo bench                                  # everything else
+cargo bench --features rayon --bench parallel
+```
+
 ## License
 
 MIT

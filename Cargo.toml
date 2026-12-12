@@ -29,3 +29,15 @@ pedantic = "warn"
 [dev-dependencies]
 criterion = "0.7"
 serde_json = "1"
+
+[[bench]]
+name = "evolution"
+harness = false
+
+[[bench]]
+name = "operators"
+harness = false
+
+[[bench]]
+name = "parallel"
+harness = false
