@@ -1,0 +1,24 @@
+[package]
+name = "talgene"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A full-featured, ergonomic genetic algorithm framework"
+license = "MIT"
+repository = "https://github.com/nin93/talgene-rs"
+keywords = ["genetic-algorithm", "ga", "evolutionary-computation", "optimization"]
+categories = ["algorithms", "science"]
+
+[dependencies]
+rand = "0.9"
+
+[features]
+default = []
+
+[lints.rust]
+unsafe_code = "warn"
+missing_docs = "warn"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
