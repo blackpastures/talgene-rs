@@ -334,6 +334,9 @@ mod tests {
 
     use super::*;
     use crate::encoding::{Bits, Floats, Permutation};
+    use crate::evolve::Evolver;
+    use crate::individual::{Individual, Population};
+    use crate::operators::{Tournament, Uniform};
 
     #[test]
     fn bit_flip_changes_exactly_one_bit() {
@@ -517,6 +520,46 @@ mod tests {
             for (&x, &orig) in m.genes().iter().zip(g.genes()) {
                 assert!(x.is_finite(), "mutation of {orig} produced {x}");
                 assert!((0.0..=1.0).contains(&x));
+            }
+        }
+    }
+
+    #[test]
+    fn polynomial_evolver_pulls_out_of_domain_population_into_bounds() {
+        // End-to-end: a user-built population entirely outside the bounds
+        // gets pulled into them. Generation 0 is the pre-breed initial
+        // population (the evolver never repairs it), so the contract is
+        // checked from generation 1 onward: every bred individual — and
+        // therefore every evaluated genome — is finite and in bounds.
+        let pop = Population::new(
+            (0..12)
+                .map(|_| Individual::new(Floats::new(vec![-9.0, -3.0, 12.0]), 0.0))
+                .collect(),
+        );
+        let evolver = Evolver::new(
+            pop,
+            |g: &Floats| g.genes().iter().map(|x| -x * x).sum::<f64>(),
+            StdRng::seed_from_u64(22),
+        )
+        .select(Tournament::new(2))
+        .cross(Uniform)
+        .mutate(Polynomial::new(0.0, 1.0, 20.0))
+        .max_generations(60);
+
+        for generation in evolver.skip(1) {
+            for ind in generation.population() {
+                for &x in ind.genome().genes() {
+                    assert!(
+                        x.is_finite(),
+                        "NaN escaped into generation {}",
+                        generation.index()
+                    );
+                    assert!(
+                        (0.0..=1.0).contains(&x),
+                        "out-of-bounds gene {x} escaped into generation {}",
+                        generation.index()
+                    );
+                }
             }
         }
     }
