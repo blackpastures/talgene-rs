@@ -1,0 +1,178 @@
+//! # Talgene
+//!
+//! A full-featured, ergonomic genetic algorithm framework. Compose a GA in a
+//! handful of lines, or build your own evolution engine from interchangeable
+//! operators.
+//!
+//! ## Quick start
+//!
+//! [OneMax](https://en.wikipedia.org/wiki/OneMax): maximize the number of
+//! set bits in a 24-bit genome.
+//!
+//! ```
+//! use talgene::prelude::*;
+//! use rand::rngs::StdRng;
+//! use rand::SeedableRng;
+//!
+//! // Fitness: higher is better. Here, the count of set bits.
+//! let fitness = |g: &Bits| g.count_ones() as f64;
+//!
+//! let rng = StdRng::seed_from_u64(42);
+//! let result = Evolver::random(64, |rng| Bits::random(24, rng), fitness, rng)
+//!     .select(Tournament::new(3))
+//!     .cross(SinglePoint)
+//!     .mutate(BitFlip)
+//!     .elitism(2)
+//!     .max_generations(300)
+//!     .run();
+//!
+//! assert_eq!(result.best().fitness(), 24.0);
+//! ```
+//!
+//! ## Core concepts
+//!
+//! - [`Genome`] (and the capability traits [`Seq`] / [`BitGenome`]): plain
+//!   data. Genomes carry no evolution logic of their own.
+//! - [`Individual`] / [`Population`]: a genome paired with its *cached*
+//!   fitness. Fitness is computed once and never re-evaluated by selection
+//!   or comparisons.
+//! - [Operators](operators): [`Selector`](operators::Selector),
+//!   [`Crossover`](operators::Crossover) and [`Mutator`](operators::Mutator)
+//!   are small, object-safe traits; the built-in implementations cover
+//!   selection (tournament, roulette, rank, …), recombination (single/multi
+//!   point, uniform, order-based) and mutation (bit-flip, swap, shuffle,
+//!   inversion, Gaussian).
+//! - [`Evolver`]: a fluent builder *and* an [`Iterator`](Iterator) of
+//!   [`Generation`]s, with composable termination [`Criterion`]s.
+//!
+//! ## Encodings
+//!
+//! Three ready-made genomes cover most problems: [`Bits`] (binary),
+//! [`Permutation`] (ordering problems such as TSP) and [`Floats`]
+//! (continuous domains). Custom genomes implement [`Genome`] plus the
+//! capability traits they need.
+//!
+//! ## Minimizing?
+//!
+//! Talgene always *maximizes* fitness. For minimization objectives, negate
+//! them with [`minimize`]:
+//!
+//! ```
+//! use talgene::prelude::*;
+//!
+//! let cost = |g: &Floats| g.genes().iter().map(|x| x * x).sum::<f64>();
+//! let fitness = minimize(cost); // now maximizes -cost
+//! ```
+//!
+//! ## Feature flags
+//!
+//! - **`rayon`** — evaluates each generation's offspring in parallel and
+//!   enables [`Population::evaluate_par`]. The fitness function must then
+//!   be `Sync`.
+
+pub mod encoding;
+pub mod evolve;
+pub mod genome;
+pub mod individual;
+pub mod operators;
+
+pub use crate::encoding::{Bits, Floats, Permutation};
+pub use crate::evolve::{
+    Criterion, Evolver, FitnessTarget, Generation, MaxGenerations, NoImprovement, RunResult,
+    SolutionFound, StopWhen,
+};
+pub use crate::genome::{BitGenome, Genome, Seq};
+pub use crate::individual::{Individual, Population};
+pub use crate::operators::{
+    BitFlip, Boltzmann, Crossover, Gaussian, Inversion, LinearRank, MetaCrossover, MetaMutation,
+    MultiPoint, Mutator, OrderCross, PartialMatched, PositionBased, Random, Roulette, Selector,
+    Shuffle, SinglePoint, StochasticUniversal, Swap, Tournament, Truncation, Uniform,
+};
+
+/// Adapt a **minimization** objective into talgene's maximize convention.
+///
+/// Talgene always treats *higher* fitness as better. Wrap a cost function
+/// (lower is better) with [`minimize`] to negate it:
+///
+/// ```
+/// use talgene::prelude::*;
+/// use rand::rngs::StdRng;
+/// use rand::SeedableRng;
+///
+/// // Minimize the distance from the origin.
+/// let cost = |g: &Floats| g.genes().iter().map(|x| x * x).sum::<f64>();
+/// let fitness = minimize(cost); // maximizes -cost
+///
+/// let rng = StdRng::seed_from_u64(7);
+/// let result = Evolver::random(32, |rng| Floats::random_range(-1.0, 1.0, 4, rng), fitness, rng)
+///     .cross(Uniform)
+///     .mutate(Gaussian::new(0.1))
+///     .elitism(1)
+///     .max_generations(100)
+///     .run();
+///
+/// // Cost is non-negative, so the negated fitness is <= 0.
+/// assert!(result.best().fitness() <= 0.0);
+/// ```
+// The returned closure type already carries `#[must_use]`.
+pub fn minimize<G, F>(f: F) -> impl Fn(&G) -> f64
+where
+    G: Genome,
+    F: Fn(&G) -> f64,
+{
+    move |g: &G| -f(g)
+}
+
+/// The common imports for using talgene: `use talgene::prelude::*;`.
+///
+/// Brings in the core types, every built-in operator and encoding, the
+/// [`minimize`] adapter, and the `rand` traits/types needed to seed an
+/// [`Evolver`].
+pub mod prelude {
+    pub use crate::encoding::{Bits, Floats, Permutation};
+    pub use crate::evolve::{
+        Criterion, Evolver, FitnessTarget, Generation, MaxGenerations, NoImprovement, RunResult,
+        SolutionFound, StopWhen,
+    };
+    pub use crate::genome::{BitGenome, Genome, Seq};
+    pub use crate::individual::{Individual, Population};
+    pub use crate::minimize;
+    pub use crate::operators::{
+        BitFlip, Boltzmann, Crossover, Gaussian, Inversion, LinearRank, MetaCrossover,
+        MetaMutation, MultiPoint, Mutator, OrderCross, PartialMatched, PositionBased, Random,
+        Roulette, Selector, Shuffle, SinglePoint, StochasticUniversal, Swap, Tournament,
+        Truncation, Uniform,
+    };
+    pub use rand::rngs::StdRng;
+    pub use rand::{Rng, SeedableRng};
+}
+
+#[cfg(test)]
+mod tests {
+    // Tests use exactly representable values, so strict float comparison
+    // is intentional.
+    #![allow(clippy::float_cmp)]
+
+    use super::*;
+    use crate::encoding::Floats;
+
+    #[test]
+    fn minimize_negates_the_objective() {
+        let cost = |g: &Floats| g.genes().iter().map(|x| x * x).sum::<f64>();
+        let fitness = minimize(cost);
+        let g = Floats::new(vec![3.0, 4.0]); // cost 25
+        assert_eq!(fitness(&g), -25.0);
+    }
+
+    #[test]
+    fn prelude_exposes_core_types() {
+        // Compile-time check that the prelude resolves the main API.
+        use crate::prelude::*;
+        let _g: Bits = Bits::new(1);
+        let _p: Permutation = Permutation::identity(2);
+        let _f: Floats = Floats::zeros(1);
+        let _ = Random;
+        let _ = SinglePoint;
+        let _ = BitFlip;
+    }
+}
