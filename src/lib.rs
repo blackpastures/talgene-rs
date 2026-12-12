@@ -11,8 +11,10 @@ pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
 pub use crate::operators::{
-    Boltzmann, ExponentialRank, LinearRank, Neighborhood, Random, Roulette, Selector,
-    StochasticUniversal, Tournament, Truncation,
+    Arithmetic, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, HalfUniform, LinearRank,
+    MultiPoint, Neighborhood, OrderCross, PartialMatched, PositionBased, PrefixOrder, Random,
+    Roulette, Selector, SimulatedBinary, SinglePoint, StochasticUniversal, Tournament, Truncation,
+    Uniform,
 };
 
 /// The common imports for using talgene: `use talgene::prelude::*;`.
@@ -24,8 +26,10 @@ pub mod prelude {
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
     pub use crate::operators::{
-        Boltzmann, ExponentialRank, LinearRank, Neighborhood, Random, Roulette, Selector,
-        StochasticUniversal, Tournament, Truncation,
+        Arithmetic, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, HalfUniform, LinearRank,
+        MultiPoint, Neighborhood, OrderCross, PartialMatched, PositionBased, PrefixOrder, Random,
+        Roulette, Selector, SimulatedBinary, SinglePoint, StochasticUniversal, Tournament,
+        Truncation, Uniform,
     };
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};
