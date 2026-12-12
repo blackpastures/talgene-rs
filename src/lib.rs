@@ -51,6 +51,11 @@
 //!   [`average_hamming_distance`] measures how spread out a population is;
 //!   [`AdaptiveRates::adapt`] trades the two rates to keep a run exploring or
 //!   converging as that diversity changes.
+//! - [Multi-objective & constrained problems](scalarize): fold several
+//!   objectives ([`weighted_sum`](scalarize::weighted_sum),
+//!   [`WeightedSum`](scalarize::WeightedSum)) or constraint penalties
+//!   ([`penalize`](scalarize::penalize)) into the single fitness an
+//!   [`Evolver`] maximizes.
 //!
 //! ## Encodings
 //!
@@ -84,6 +89,7 @@ pub mod genome;
 pub mod individual;
 pub mod island;
 pub mod operators;
+pub mod scalarize;
 
 pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
