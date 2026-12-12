@@ -6,7 +6,7 @@ pub mod encoding;
 pub mod genome;
 pub mod individual;
 
-pub use crate::encoding::Bits;
+pub use crate::encoding::{Bits, Floats};
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
 
@@ -15,7 +15,7 @@ pub use crate::individual::{Individual, Population};
 /// Brings in the core types and the `rand` traits needed to build,
 /// seed and evaluate genomes.
 pub mod prelude {
-    pub use crate::encoding::Bits;
+    pub use crate::encoding::{Bits, Floats};
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
     pub use rand::rngs::StdRng;
