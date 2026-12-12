@@ -1,23 +1,26 @@
 //! Evolution operators: selection, crossover, mutation, and meta-operators.
 //!
 //! All operators are plain values implementing small traits, so they are
-//! interchangeable and freely composable. The bounded real-coded crossover
-//! operators share the bounds-validation and reflection helpers below.
+//! interchangeable and freely composable. The bounded real-coded operators
+//! share the bounds-validation and reflection helpers below.
 
 mod crossover;
+mod mutation;
 mod selection;
 
 pub use crossover::{
     Arithmetic, Blend, Crossover, Cycle, HalfUniform, MultiPoint, OrderCross, PartialMatched,
     PositionBased, PrefixOrder, SimulatedBinary, SinglePoint, Uniform,
 };
+pub use mutation::{BitFlip, Gaussian, Inversion, Mutator, Polynomial, Redraw, Shuffle, Swap};
 pub use selection::{
     Boltzmann, ExponentialRank, LinearRank, Neighborhood, Random, Roulette, Selector,
     StochasticUniversal, Tournament, Truncation,
 };
 
 /// Validates the scalar bound pair shared by the bounded real-coded
-/// operators ([`Arithmetic`], [`Blend`], [`SimulatedBinary`]).
+/// operators ([`Arithmetic`], [`Blend`], [`SimulatedBinary`],
+/// [`Polynomial`]).
 const fn validate_bounds(lower: f64, upper: f64) {
     assert!(
         lower.is_finite() && upper.is_finite() && lower < upper,

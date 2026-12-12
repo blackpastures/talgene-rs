@@ -11,9 +11,10 @@ pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
 pub use crate::operators::{
-    Arithmetic, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, HalfUniform, LinearRank,
-    MultiPoint, Neighborhood, OrderCross, PartialMatched, PositionBased, PrefixOrder, Random,
-    Roulette, Selector, SimulatedBinary, SinglePoint, StochasticUniversal, Tournament, Truncation,
+    Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
+    HalfUniform, Inversion, LinearRank, MultiPoint, Mutator, Neighborhood, OrderCross,
+    PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw, Roulette, Selector,
+    Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Swap, Tournament, Truncation,
     Uniform,
 };
 
@@ -26,10 +27,11 @@ pub mod prelude {
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
     pub use crate::operators::{
-        Arithmetic, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, HalfUniform, LinearRank,
-        MultiPoint, Neighborhood, OrderCross, PartialMatched, PositionBased, PrefixOrder, Random,
-        Roulette, Selector, SimulatedBinary, SinglePoint, StochasticUniversal, Tournament,
-        Truncation, Uniform,
+        Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
+        HalfUniform, Inversion, LinearRank, MultiPoint, Mutator, Neighborhood, OrderCross,
+        PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw, Roulette, Selector,
+        Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Swap, Tournament, Truncation,
+        Uniform,
     };
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};
