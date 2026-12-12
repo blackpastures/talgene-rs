@@ -24,6 +24,30 @@
 //! assert_eq!(c1.len(), 4);
 //! assert_eq!(c2.len(), 4);
 //! ```
+//!
+//! # Mutation is encoding-dependent
+//!
+//! "Change a gene" means something different for bits, orderings, and
+//! floats, so the built-in mutators attach to whatever the genome can do.
+//! There is deliberately no single "draw a fresh random gene" mutation that
+//! works for every encoding, because drawing a random gene is the encoding's
+//! job:
+//!
+//! - [`BitFlip`] works on any [`BitGenome`](crate::genome::BitGenome)
+//!   (including [`Bits`](crate::Bits)); for uniform bits, redrawing a gene
+//!   is exactly a bit flip.
+//! - [`Swap`], [`Shuffle`], and [`Inversion`] work on any [`Seq`] genome and
+//!   keep it valid by permuting existing genes — for a
+//!   [`Permutation`](crate::Permutation) that preserves the permutation,
+//!   which redrawing genes at random would not.
+//! - [`Gaussian`] works on any [`Seq`] whose genes are `f64` (including
+//!   [`Floats`](crate::Floats)).
+//!
+//! If your custom genome needs another mutation — say, one that redraws
+//! genes from your own distribution — implement [`Mutator`] for it (the
+//! trait is the extension point), then pass it to
+//! [`Evolver::mutate`](crate::Evolver::mutate) or bundle it with the
+//! built-ins via [`MetaMutation`].
 
 mod crossover;
 mod mutation;

@@ -55,7 +55,10 @@ rand = "0.9"
   Selection and comparisons never re-evaluate it.
 - **Operators** — `Selector`, `Crossover` and `Mutator` are small, object-safe
   traits. Implement them to add your own; the evolver stores them as trait
-  objects.
+  objects. Mutation is encoding-dependent: the built-ins cover bits
+  (`BitFlip`), order-preserving sequence edits (`Swap`, `Shuffle`,
+  `Inversion`) and continuous noise (`Gaussian`); a custom `Mutator` covers
+  anything else.
 - **Evolver** — drives selection → recombination → mutation → evaluation each
   generation, tracks the best individual ever seen, and stops when any of its
   criteria fires.
