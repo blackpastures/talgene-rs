@@ -171,6 +171,24 @@ impl<G: Genome> Population<G> {
         self.individuals
     }
 
+    /// Replace the individual at `index` with `individual`.
+    ///
+    /// Used by migration ([`crate::island`]) to inject immigrants into a
+    /// population. The replacement carries its own cached fitness, which
+    /// stays valid because fitness is a pure function of the genome.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index >= self.len()`.
+    pub fn replace(&mut self, index: usize, individual: Individual<G>) {
+        assert!(
+            index < self.individuals.len(),
+            "index {index} out of bounds (population size {})",
+            self.individuals.len()
+        );
+        self.individuals[index] = individual;
+    }
+
     /// Iterate over the individuals, in insertion order.
     pub fn iter(&self) -> std::slice::Iter<'_, Individual<G>> {
         self.individuals.iter()

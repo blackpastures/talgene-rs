@@ -52,6 +52,24 @@ pub struct Generation<G: Genome> {
 }
 
 impl<G: Genome> Generation<G> {
+    /// Crate-internal constructor (used by the island model to build
+    /// merged generations).
+    pub(crate) fn new(
+        index: usize,
+        population: Population<G>,
+        best_ever: Individual<G>,
+        stagnation: usize,
+        has_solution: bool,
+    ) -> Self {
+        Self {
+            index,
+            population,
+            best_ever,
+            stagnation,
+            has_solution,
+        }
+    }
+
     /// Zero-based generation index (0 = starting population).
     #[must_use]
     pub const fn index(&self) -> usize {
@@ -253,6 +271,21 @@ pub struct RunResult<G: Genome> {
 }
 
 impl<G: Genome> RunResult<G> {
+    /// Crate-internal constructor (used by the island model).
+    pub(crate) fn new(
+        generation: Generation<G>,
+        best: Individual<G>,
+        generations_run: usize,
+        elapsed: Duration,
+    ) -> Self {
+        Self {
+            generation,
+            best,
+            generations_run,
+            elapsed,
+        }
+    }
+
     /// The last generation produced.
     #[must_use]
     pub const fn generation(&self) -> &Generation<G> {
@@ -479,6 +512,15 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
         &self.population
     }
 
+    /// Mutable access to the current population.
+    ///
+    /// Mostly used by the island model's migration
+    /// ([`crate::island::Migrator`]) to inject immigrants; mutations take
+    /// effect in the next generation.
+    pub const fn population_mut(&mut self) -> &mut Population<G> {
+        &mut self.population
+    }
+
     /// Whether the evolver has exhausted its criteria (or been exhausted
     /// by iteration).
     #[must_use]
@@ -604,7 +646,7 @@ where
     F: Fn(&G) -> f64,
 {
     /// Produce the next generation, evaluating offspring serially.
-    fn make_generation(&mut self) -> Generation<G> {
+    pub(crate) fn make_generation(&mut self) -> Generation<G> {
         if self.index == 0 {
             let population = self.population.clone();
             return self.finish_generation(population);
@@ -669,7 +711,7 @@ where
 {
     /// Produce the next generation, evaluating offspring genomes in
     /// parallel with rayon.
-    fn make_generation(&mut self) -> Generation<G> {
+    pub(crate) fn make_generation(&mut self) -> Generation<G> {
         if self.index == 0 {
             let population = self.population.clone();
             return self.finish_generation(population);

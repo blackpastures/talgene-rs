@@ -43,6 +43,10 @@
 //!   inversion, Gaussian).
 //! - [`Evolver`]: a fluent builder *and* an [`Iterator`] of
 //!   [`Generation`]s, with composable termination [`Criterion`]s.
+//! - [`Islands`]: the island model — several [`Evolver`]s evolving
+//!   independent populations in lockstep, exchanging their best individuals
+//!   through a [`Migrator`] ([`ClockwiseMigration`], [`RandomMigration`],
+//!   [`MetaMigration`]) every few generations.
 //!
 //! ## Encodings
 //!
@@ -65,14 +69,15 @@
 //!
 //! ## Feature flags
 //!
-//! - **`rayon`** — evaluates each generation's offspring in parallel and
-//!   enables `Population::evaluate_par`. The fitness function must then
-//!   be `Sync`.
+//! - **`rayon`** — evaluates each generation's offspring in parallel,
+//!   enables `Population::evaluate_par`, and steps the [`Islands`] in
+//!   parallel. The fitness function must then be `Send + Sync`.
 
 pub mod encoding;
 pub mod evolve;
 pub mod genome;
 pub mod individual;
+pub mod island;
 pub mod operators;
 
 pub use crate::encoding::{Bits, Floats, Permutation};
@@ -82,6 +87,9 @@ pub use crate::evolve::{
 };
 pub use crate::genome::{BitGenome, Genome, Seq};
 pub use crate::individual::{Individual, Population};
+pub use crate::island::{
+    ClockwiseMigration, Island, Islands, MetaMigration, Migrator, RandomMigration,
+};
 pub use crate::operators::{
     BitFlip, Boltzmann, Crossover, Gaussian, Inversion, LinearRank, MetaCrossover, MetaMutation,
     MultiPoint, Mutator, OrderCross, PartialMatched, PositionBased, Random, Roulette, Selector,
@@ -135,6 +143,9 @@ pub mod prelude {
     };
     pub use crate::genome::{BitGenome, Genome, Seq};
     pub use crate::individual::{Individual, Population};
+    pub use crate::island::{
+        ClockwiseMigration, Islands, MetaMigration, Migrator, RandomMigration,
+    };
     pub use crate::minimize;
     pub use crate::operators::{
         BitFlip, Boltzmann, Crossover, Gaussian, Inversion, LinearRank, MetaCrossover,
