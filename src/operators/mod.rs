@@ -29,9 +29,11 @@
 //!
 //! "Change a gene" means something different for bits, orderings, and
 //! floats, so the built-in mutators attach to whatever the genome can do.
-//! There is deliberately no single "draw a fresh random gene" mutation that
-//! works for every encoding, because drawing a random gene is the encoding's
-//! job:
+//! Drawing a fresh random gene is the encoding's job, so [`Redraw`] reaches
+//! it through the opt-in [`Repairable`](crate::genome::Repairable)
+//! capability: genomes implementing it ([`Bits`](crate::Bits),
+//! [`Permutation`](crate::Permutation)) get random-gene redraws, and the
+//! encoding repairs any invariant violation on the way:
 //!
 //! - [`BitFlip`] works on any [`BitGenome`](crate::genome::BitGenome)
 //!   (including [`Bits`](crate::Bits)); for uniform bits, redrawing a gene
@@ -43,6 +45,14 @@
 //! - [`Gaussian`] works on any [`Seq`] whose genes are `f64` (including
 //!   [`Floats`](crate::Floats)); [`Polynomial`] does the same but keeps
 //!   the result inside scalar bounds.
+//! - [`Redraw`] works on any [`Repairable`](crate::genome::Repairable)
+//!   genome: it replaces one uniformly chosen gene with a freshly drawn
+//!   random value, repairing the sequence before rebuilding.
+//!
+//! [`Floats`](crate::Floats) deliberately does not implement the capability —
+//! it stores no bounds, so any default draw range would be arbitrary;
+//! implement [`Repairable`](crate::genome::Repairable) for a float genome
+//! that knows its own domain instead.
 //!
 //! If your custom genome needs another mutation — say, one that redraws
 //! genes from your own distribution — implement [`Mutator`] for it (the
@@ -58,7 +68,7 @@ pub use crossover::{
     Arithmetic, Blend, Crossover, Cycle, HalfUniform, MultiPoint, OrderCross, PartialMatched,
     PositionBased, PrefixOrder, SimulatedBinary, SinglePoint, Uniform,
 };
-pub use mutation::{BitFlip, Gaussian, Inversion, Mutator, Polynomial, Shuffle, Swap};
+pub use mutation::{BitFlip, Gaussian, Inversion, Mutator, Polynomial, Redraw, Shuffle, Swap};
 pub use selection::{
     Boltzmann, ExponentialRank, LinearRank, Neighborhood, Random, Roulette, Selector,
     StochasticUniversal, Tournament, Truncation,

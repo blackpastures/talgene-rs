@@ -8,7 +8,7 @@ use rand::Rng;
 use rand::seq::SliceRandom;
 
 use super::validate_bounds;
-use crate::genome::{BitGenome, Genome, Seq};
+use crate::genome::{BitGenome, Genome, Repairable, Seq};
 
 /// Produces a mutated copy of a genome.
 ///
@@ -254,6 +254,56 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Polynomial {
     }
 }
 
+/// Random-gene redraw: replaces one uniformly chosen gene with a freshly
+/// drawn random value — the encoding-agnostic counterpart of
+/// `PyGenAlgo`'s `RandomMutator`.
+///
+/// Requires the [`Repairable`] capability so the encoding knows what a
+/// "random gene" is and can restore its invariants: [`Bits`](crate::Bits)
+/// and [`Permutation`](crate::Permutation) implement it out of the box.
+/// For genomes with structural invariants,
+/// [`Repairable::repair_genes`] runs *before* the offspring is rebuilt, so
+/// the result is always valid. On a permutation the redrawn value
+/// necessarily duplicates an existing gene, so repair relocates that gene
+/// too: the child differs from the parent at most at the two affected
+/// positions (and not at all when repair restores the original).
+///
+/// Like every mutator here, [`Redraw`] carries no probability of its own —
+/// pair it with [`Evolver::mutation_rate`](crate::evolve::Evolver::mutation_rate).
+///
+/// ```
+/// use talgene::prelude::*;
+/// use rand::rngs::StdRng;
+/// use rand::SeedableRng;
+///
+/// let mut rng = StdRng::seed_from_u64(7);
+/// let genome = Bits::random(16, &mut rng);
+/// let child = Redraw.mutate(&genome, &mut rng);
+/// let changed = child
+///     .genes()
+///     .iter()
+///     .zip(genome.genes())
+///     .filter(|(a, b)| a != b)
+///     .count();
+/// assert!(changed <= 1);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Redraw;
+
+impl<G: Repairable, R: Rng> Mutator<G, R> for Redraw {
+    fn mutate(&self, genome: &G, rng: &mut R) -> G {
+        let mut genes = genome.genes().to_vec();
+        if !genes.is_empty() {
+            let idx = rng.random_range(0..genes.len());
+            genes[idx] = genome.random_gene(rng);
+            // Repair before rebuilding: validating constructors
+            // (e.g. Permutation) would otherwise reject the sequence.
+            G::repair_genes(&mut genes);
+        }
+        G::from_genes(genes)
+    }
+}
+
 /// Standard normal sample via the Box–Muller transform.
 ///
 /// Inline implementation keeps the dependency footprint at exactly `rand`.
@@ -471,5 +521,66 @@ mod tests {
     #[should_panic(expected = "bounds must be finite")]
     fn polynomial_bad_bounds_panics() {
         let _ = Polynomial::new(1.0, 1.0, 20.0);
+    }
+
+    #[test]
+    fn redraw_changes_at_most_one_gene() {
+        let mut rng = StdRng::seed_from_u64(11);
+        let g = Bits::random(24, &mut rng);
+        for _ in 0..50 {
+            let m = Redraw.mutate(&g, &mut rng);
+            let differing = g
+                .genes()
+                .iter()
+                .zip(m.genes())
+                .filter(|(a, b)| a != b)
+                .count();
+            // The redrawn gene may happen to match the old one, so the
+            // bound is "at most one".
+            assert!(differing <= 1, "redraw changed {differing} genes");
+        }
+    }
+
+    #[test]
+    fn redraw_keeps_permutations_valid() {
+        // Regression: the offspring must be repaired *before* rebuilding,
+        // or Permutation::from_genes would debug_assert on the duplicate.
+        //
+        // A redrawn value always collides with the gene it duplicates,
+        // and repair relocates that gene to the only missing slot — so a
+        // collision costs two differing positions (the redrawn one and
+        // the displaced one); a redraw equal to the old gene costs none.
+        let mut rng = StdRng::seed_from_u64(12);
+        for _ in 0..500 {
+            let g = Permutation::random(12, &mut rng);
+            let m = Redraw.mutate(&g, &mut rng);
+            assert!(m.is_valid(), "redraw left an invalid permutation");
+            let differing = g
+                .genes()
+                .iter()
+                .zip(m.genes())
+                .filter(|(a, b)| a != b)
+                .count();
+            assert!(differing <= 2, "redraw changed {differing} positions");
+        }
+    }
+
+    #[test]
+    fn redraw_is_seeded() {
+        let g = Permutation::random(16, &mut StdRng::seed_from_u64(13));
+        let mut a = StdRng::seed_from_u64(14);
+        let mut b = StdRng::seed_from_u64(14);
+        for _ in 0..20 {
+            assert_eq!(Redraw.mutate(&g, &mut a), Redraw.mutate(&g, &mut b));
+        }
+    }
+
+    #[test]
+    fn redraw_on_empty_genome_is_noop() {
+        let mut rng = StdRng::seed_from_u64(15);
+        let g = Bits::new(0);
+        assert_eq!(Redraw.mutate(&g, &mut rng), g);
+        let p = Permutation::identity(0);
+        assert_eq!(Redraw.mutate(&p, &mut rng), p);
     }
 }

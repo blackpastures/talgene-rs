@@ -57,8 +57,9 @@ rand = "0.9"
   traits. Implement them to add your own; the evolver stores them as trait
   objects. Mutation is encoding-dependent: the built-ins cover bits
   (`BitFlip`), order-preserving sequence edits (`Swap`, `Shuffle`,
-  `Inversion`) and continuous noise (`Gaussian`); a custom `Mutator` covers
-  anything else.
+  `Inversion`), continuous noise (`Gaussian`, `Polynomial`) and random gene
+  redraws (`Redraw`, driven by the opt-in `Repairable` capability); a custom
+  `Mutator` covers anything else.
 - **Evolver** — drives selection → recombination → mutation → evaluation each
   generation, tracks the best individual ever seen, and stops when any of its
   criteria fires.

@@ -2,7 +2,7 @@
 
 use rand::Rng;
 
-use crate::genome::{BitGenome, Genome, Seq};
+use crate::genome::{BitGenome, Genome, Repairable, Seq};
 
 /// A fixed-length sequence of bits.
 ///
@@ -161,6 +161,12 @@ impl Seq for Bits {
     }
 }
 
+impl Repairable for Bits {
+    fn random_gene<R: Rng + ?Sized>(&self, rng: &mut R) -> Self::Gene {
+        rng.random()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rand::SeedableRng;
@@ -246,5 +252,24 @@ mod tests {
         assert_eq!(genes, &[true, false, true]);
         let rebuilt = Bits::from_genes(genes.to_vec());
         assert_eq!(rebuilt, bits);
+    }
+
+    #[test]
+    fn random_gene_draws_both_bools() {
+        let mut rng = StdRng::seed_from_u64(9);
+        let bits = Bits::new(4);
+        let mut seen_true = false;
+        let mut seen_false = false;
+        for _ in 0..50 {
+            if Repairable::random_gene(&bits, &mut rng) {
+                seen_true = true;
+            } else {
+                seen_false = true;
+            }
+        }
+        assert!(
+            seen_true && seen_false,
+            "random_gene should draw both values"
+        );
     }
 }

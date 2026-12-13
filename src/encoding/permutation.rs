@@ -3,7 +3,7 @@
 use rand::Rng;
 use rand::seq::SliceRandom;
 
-use crate::genome::{Genome, Seq};
+use crate::genome::{Genome, Repairable, Seq};
 
 /// A permutation of `0..n`, encoded as the sequence of positions.
 ///
@@ -97,6 +97,47 @@ impl Seq for Permutation {
     }
 }
 
+impl Repairable for Permutation {
+    fn random_gene<R: Rng + ?Sized>(&self, rng: &mut R) -> Self::Gene {
+        assert!(!self.is_empty(), "random gene needs a non-empty genome");
+        rng.random_range(0..self.len())
+    }
+
+    fn repair_genes(genes: &mut Vec<Self::Gene>) {
+        repair_to_permutation(genes);
+    }
+}
+
+/// Restore the permutation-of-`0..n` invariant: keep the first occurrence
+/// of every in-range value, then replace duplicates and out-of-range genes
+/// with the missing values in ascending order.
+fn repair_to_permutation(genes: &mut [usize]) {
+    let n = genes.len();
+    let mut present = vec![false; n];
+    for g in genes.iter_mut() {
+        if *g < n && !present[*g] {
+            present[*g] = true;
+        } else {
+            // Sentinel: replaced with a missing value below. `usize::MAX`
+            // can never be a legitimate gene of a `0..n` permutation.
+            *g = usize::MAX;
+        }
+    }
+    let mut next = 0;
+    for g in genes.iter_mut() {
+        if *g == usize::MAX {
+            while next < n && present[next] {
+                next += 1;
+            }
+            debug_assert!(next < n, "sentinel count exceeds missing values");
+            if next < n {
+                present[next] = true;
+                *g = next;
+            }
+        }
+    }
+}
+
 fn is_permutation(genes: &[usize]) -> bool {
     let mut sorted = genes.to_vec();
     sorted.sort_unstable();
@@ -150,5 +191,57 @@ mod tests {
         let genes = Seq::genes(&p);
         assert_eq!(genes, &[2, 0, 1]);
         assert_eq!(Permutation::from_genes(genes.to_vec()), p);
+    }
+
+    #[test]
+    fn repair_keeps_first_occurrences_and_fills_gaps() {
+        // One duplicate: the first `1` stays, the second becomes the
+        // missing `2`.
+        let mut genes = vec![0, 1, 1, 3];
+        repair_to_permutation(&mut genes);
+        assert_eq!(genes, [0, 1, 2, 3]);
+
+        // Out-of-range gene: replaced by the missing value.
+        let mut genes = vec![0, 1, 5, 3];
+        repair_to_permutation(&mut genes);
+        assert_eq!(genes, [0, 1, 2, 3]);
+
+        // Several duplicates: missing values fill in ascending order.
+        let mut genes = vec![1, 1, 1, 1];
+        repair_to_permutation(&mut genes);
+        assert_eq!(genes, [1, 0, 2, 3]);
+
+        // Already valid: untouched.
+        let mut genes = vec![2, 0, 1];
+        repair_to_permutation(&mut genes);
+        assert_eq!(genes, [2, 0, 1]);
+
+        // Empty: a no-op.
+        let mut genes: Vec<usize> = vec![];
+        repair_to_permutation(&mut genes);
+        assert!(genes.is_empty());
+    }
+
+    #[test]
+    fn repair_always_yields_a_valid_permutation() {
+        let mut rng = StdRng::seed_from_u64(21);
+        for _ in 0..200 {
+            let n = rng.random_range(1..16);
+            let mut genes = (0..n)
+                .map(|_| rng.random_range(0..n * 2))
+                .collect::<Vec<_>>();
+            repair_to_permutation(&mut genes);
+            assert!(is_permutation(&genes), "repair failed on {genes:?}");
+        }
+    }
+
+    #[test]
+    fn random_gene_draws_in_range() {
+        let mut rng = StdRng::seed_from_u64(22);
+        let p = Permutation::random(9, &mut rng);
+        for _ in 0..100 {
+            let g = Repairable::random_gene(&p, &mut rng);
+            assert!((0..9).contains(&g));
+        }
     }
 }

@@ -11,6 +11,9 @@
 //!   swap/shuffle/inversion mutation, order-based permutation crossovers).
 //! - [`BitGenome`] — genomes with random-access bits. Unlocks bit-flip
 //!   mutation.
+//! - [`Repairable`] — opt-in capability for genomes that can draw their
+//!   own random genes and restore their invariants. Unlocks the
+//!   [`Redraw`](crate::operators::Redraw) mutator.
 //!
 //! # Implementing a custom genome
 //!
@@ -40,6 +43,8 @@
 //! ```
 
 use std::fmt::Debug;
+
+use rand::Rng;
 
 /// Base trait for anything that can live in a [`crate::Population`].
 ///
@@ -101,4 +106,83 @@ pub trait BitGenome: Genome {
     ///
     /// Panics if `idx >= self.len()`.
     fn flip(&mut self, idx: usize);
+}
+
+/// Opt-in capability for genomes that can draw their own random genes and
+/// restore their invariants.
+///
+/// Two things hang off this trait:
+///
+/// - the [`Redraw`](crate::operators::Redraw) mutator — the
+///   encoding-agnostic counterpart of `PyGenAlgo`'s `RandomMutator`, which
+///   replaces one uniformly chosen gene with a freshly drawn random value;
+/// - engine-side repair of user genomes with structural invariants, via
+///   [`Seq::from_genes`]-aware sequencing.
+///
+/// Genomes whose genes are valid in isolation (bits, say) only need
+/// [`random_gene`](Self::random_gene); genomes with structural invariants
+/// (permutations) also override [`repair_genes`](Self::repair_genes) so a
+/// redraw can never leave an invalid genome behind.
+///
+/// [`Floats`](crate::Floats) deliberately does *not* implement this trait:
+/// it stores no bounds, so any default draw range would be arbitrary.
+/// Implement `Repairable` for such a genome with the domain your problem
+/// actually uses:
+///
+/// ```
+/// use talgene::prelude::*;
+/// use rand::rngs::StdRng;
+/// use rand::Rng;
+/// use rand::SeedableRng;
+///
+/// // A float genome that knows its own domain.
+/// #[derive(Clone, Debug)]
+/// struct Bounded(Vec<f64>);
+///
+/// impl Genome for Bounded {}
+///
+/// impl Seq for Bounded {
+///     type Gene = f64;
+///
+///     fn genes(&self) -> &[f64] {
+///         &self.0
+///     }
+///
+///     fn from_genes(genes: Vec<f64>) -> Self {
+///         Self(genes)
+///     }
+/// }
+///
+/// impl Repairable for Bounded {
+///     fn random_gene<R: Rng + ?Sized>(&self, rng: &mut R) -> f64 {
+///         rng.random_range(0.0..10.0)
+///     }
+/// }
+///
+/// let mut rng = StdRng::seed_from_u64(0);
+/// let genome = Bounded(vec![1.0, 2.0]);
+/// let child = Redraw.mutate(&genome, &mut rng);
+/// assert!(child.genes().iter().all(|&x| (0.0..10.0).contains(&x)));
+/// ```
+pub trait Repairable: Seq {
+    /// Draw a uniformly random gene value for this genome.
+    ///
+    /// # Panics
+    ///
+    /// May panic on degenerate (e.g. empty) genomes; the
+    /// [`Redraw`](crate::operators::Redraw) mutator never calls this on an
+    /// empty genome.
+    fn random_gene<R: Rng + ?Sized>(&self, rng: &mut R) -> Self::Gene;
+
+    /// Restore a gene sequence's invariants in place.
+    ///
+    /// Called by the [`Redraw`](crate::operators::Redraw) mutator *before*
+    /// the genome is rebuilt, so the sequence must satisfy
+    /// [`Seq::from_genes`]'s contract when this returns. The default is a
+    /// no-op, correct for genomes whose genes are valid in isolation.
+    #[allow(
+        unused_variables,
+        reason = "no-op default; the parameter is part of the contract"
+    )]
+    fn repair_genes(genes: &mut Vec<Self::Gene>) {}
 }

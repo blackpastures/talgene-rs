@@ -42,7 +42,7 @@
 //!   neighborhood, …), recombination (single/multi point, uniform,
 //!   half-uniform, cycle, prefix-order, order-based, arithmetic, blend,
 //!   SBX) and mutation (bit-flip, swap, shuffle, inversion, Gaussian,
-//!   polynomial).
+//!   polynomial, random redraw).
 //! - [`Evolver`]: a fluent builder *and* an [`Iterator`] of
 //!   [`Generation`]s, with composable termination [`Criterion`]s.
 //! - [`Islands`]: the island model — several [`Evolver`]s evolving
@@ -103,7 +103,7 @@ pub use crate::evolve::{
     Criterion, Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
     RunResult, SolutionFound, StopWhen,
 };
-pub use crate::genome::{BitGenome, Genome, Seq};
+pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
 pub use crate::island::{
     ClockwiseMigration, FullyConnectedMigration, HypercubeMigration, Island, Islands,
@@ -113,8 +113,8 @@ pub use crate::operators::{
     Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
     HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint,
     Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased, PrefixOrder,
-    Random, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Swap,
-    Tournament, Truncation, Uniform,
+    Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal,
+    Swap, Tournament, Truncation, Uniform,
 };
 
 /// Adapt a **minimization** objective into talgene's maximize convention.
@@ -163,7 +163,7 @@ pub mod prelude {
         Criterion, Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations,
         NoImprovement, RunResult, SolutionFound, StopWhen,
     };
-    pub use crate::genome::{BitGenome, Genome, Seq};
+    pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
     pub use crate::island::{
         ClockwiseMigration, FullyConnectedMigration, HypercubeMigration, Islands, MetaMigration,
@@ -174,8 +174,8 @@ pub mod prelude {
         Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
         HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint,
         Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased, PrefixOrder,
-        Random, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal,
-        Swap, Tournament, Truncation, Uniform,
+        Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
+        StochasticUniversal, Swap, Tournament, Truncation, Uniform,
     };
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};
