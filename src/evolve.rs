@@ -1090,6 +1090,17 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
         self.finished
     }
 
+    /// Consume the evolver's generation-0 snapshot without yielding it.
+    ///
+    /// The island model starts every island from its evaluated initial
+    /// population and never surfaces an evolver-level generation 0, so
+    /// the first [`Evolver::make_generation`](Self::make_generation)
+    /// call must breed immediately instead of re-yielding the starting
+    /// population.
+    pub(crate) fn skip_initial_generation(&mut self) {
+        self.index = 1;
+    }
+
     /// Objective evaluations the evolver has spent so far (offspring only —
     /// the initial population is evaluated by the caller or by
     /// [`Evolver::random`] and is not counted).

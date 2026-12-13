@@ -7,6 +7,7 @@ pub mod encoding;
 pub mod evolve;
 pub mod genome;
 pub mod individual;
+pub mod island;
 pub mod multiobjective;
 pub mod operators;
 pub mod scalarize;
@@ -20,6 +21,10 @@ pub use crate::evolve::{
 };
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
+pub use crate::island::{
+    Clockwise, FullyConnected, Hypercube, IslandView, Islands, MetaMigration, Migrator,
+    RandomAssignment, RandomGraph, Star,
+};
 pub use crate::multiobjective::{FrontSelector, MultiObjectiveEvolver, ParetoTournament};
 pub use crate::operators::{
     Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
@@ -77,6 +82,10 @@ pub mod prelude {
     };
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
+    pub use crate::island::{
+        Clockwise, FullyConnected, Hypercube, IslandView, Islands, MetaMigration, Migrator,
+        RandomAssignment, RandomGraph, Star,
+    };
     pub use crate::minimize;
     pub use crate::multiobjective::{FrontSelector, MultiObjectiveEvolver, ParetoTournament};
     pub use crate::operators::{
