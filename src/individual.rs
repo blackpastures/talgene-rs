@@ -24,6 +24,7 @@ use crate::genome::Genome;
 /// compare as equal. Vector objectives have no total order; use the Pareto
 /// utilities instead.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Individual<G: Genome, O = f64> {
     genome: G,
     objective: O,
@@ -107,6 +108,7 @@ impl<G: Genome> Ord for Individual<G, f64> {
 /// meaningful. Vector objectives are ranked with the Pareto utilities in
 /// [`crate::multiobjective`].
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Population<G: Genome, O = f64> {
     individuals: Vec<Individual<G, O>>,
 }

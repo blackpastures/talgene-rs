@@ -22,6 +22,7 @@ use crate::genome::{BitGenome, Genome, Repairable, Seq};
 /// assert!(bits.get(1));
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Bits {
     genes: Vec<bool>,
 }

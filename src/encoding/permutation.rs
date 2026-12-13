@@ -29,6 +29,7 @@ use crate::genome::{Genome, Repairable, Seq};
 /// assert_eq!(p.genes(), &[0, 1, 2, 3, 4]);
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Permutation(Vec<usize>);
 
 impl Permutation {
