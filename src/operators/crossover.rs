@@ -17,10 +17,15 @@
 //! [`PrefixOrder`]. [`HalfUniform`] works on any sequence genome with
 //! comparable genes, but — like the segment-swapping operators — may
 //! invalidate [`Permutation`](crate::encoding::Permutation) genomes.
+//!
+//! For real-coded problems, [`Arithmetic`], [`Blend`] and
+//! [`SimulatedBinary`] (paired with [`Polynomial`](crate::Polynomial)
+//! mutation) keep offspring inside scalar bounds.
 
 use rand::Rng;
 use rand::seq::SliceRandom;
 
+use super::{nearly_equal, reflect_boundary, validate_bounds};
 use crate::genome::{Genome, Seq};
 
 /// Recombines two parents into two offspring.
@@ -452,6 +457,304 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PrefixOrder {
     }
 }
 
+/// Arithmetic crossover for real-coded genomes.
+///
+/// Each child is a convex combination of the parents' genes:
+/// `child1 = α·a + (1−α)·b` and `child2 = (1−α)·a + α·b`. The default
+/// constructor draws a fresh `α` uniformly from `[0, 1)` per call;
+/// [`Arithmetic::with_alpha`] fixes it. Gene pairs that are (nearly)
+/// equal are kept as-is; results are mirrored back inside the scalar
+/// bounds when they fall outside (the reference's `reflect_boundary`).
+///
+/// Bounds are *scalar* in this version (the reference carries per-gene
+/// arrays); for per-gene bounds, wrap the operator or clamp with
+/// [`Floats::clamp_to`](crate::encoding::Floats::clamp_to).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arithmetic {
+    alpha: Option<f64>,
+    lower: f64,
+    upper: f64,
+}
+
+impl Arithmetic {
+    /// Create an arithmetic crossover with a fresh random blend factor
+    /// per call.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the bounds are not finite with `lower < upper`.
+    #[must_use]
+    pub const fn new(lower: f64, upper: f64) -> Self {
+        validate_bounds(lower, upper);
+        Self {
+            alpha: None,
+            lower,
+            upper,
+        }
+    }
+
+    /// Create an arithmetic crossover with a fixed blend factor.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the bounds are not finite with `lower < upper`, or if
+    /// `alpha` is not in `[0, 1]`.
+    #[must_use]
+    pub const fn with_alpha(lower: f64, upper: f64, alpha: f64) -> Self {
+        validate_bounds(lower, upper);
+        assert!(alpha >= 0.0 && alpha <= 1.0, "alpha must be in [0, 1]");
+        Self {
+            alpha: Some(alpha),
+            lower,
+            upper,
+        }
+    }
+
+    /// The fixed blend factor, if any.
+    #[must_use]
+    pub const fn alpha(&self) -> Option<f64> {
+        self.alpha
+    }
+
+    /// The scalar bounds `(lower, upper)`.
+    #[must_use]
+    pub const fn bounds(&self) -> (f64, f64) {
+        (self.lower, self.upper)
+    }
+}
+
+impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for Arithmetic {
+    fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
+        let ga = a.genes();
+        let gb = b.genes();
+        debug_assert_eq!(
+            ga.len(),
+            gb.len(),
+            "crossover parents must have equal gene counts"
+        );
+        let alpha = self.alpha.unwrap_or_else(|| rng.random::<f64>());
+        let mut c1 = Vec::with_capacity(ga.len());
+        let mut c2 = Vec::with_capacity(ga.len());
+        for (&v1, &v2) in ga.iter().zip(gb) {
+            if nearly_equal(v1, v2) {
+                c1.push(v1);
+                c2.push(v2);
+                continue;
+            }
+            c1.push(reflect_boundary(
+                alpha * v1 + (1.0 - alpha) * v2,
+                self.lower,
+                self.upper,
+            ));
+            c2.push(reflect_boundary(
+                (1.0 - alpha) * v1 + alpha * v2,
+                self.lower,
+                self.upper,
+            ));
+        }
+        (G::from_genes(c1), G::from_genes(c2))
+    }
+}
+
+/// Blend (BLX-α) crossover for real-coded genomes.
+///
+/// For every gene pair, the interval spanned by the parents is extended
+/// by `p_alpha` of its width on both sides, and each child takes an
+/// independent uniform draw from the extended interval. Draws outside
+/// the scalar bounds are mirrored back inside (the reference's
+/// `reflect_boundary`); gene pairs that are (nearly) equal are kept
+/// as-is.
+///
+/// `p_alpha = 0` reduces to plain interpolation between the parents;
+/// larger values spread the children further out (the reference
+/// requires `[0, 1]`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blend {
+    p_alpha: f64,
+    lower: f64,
+    upper: f64,
+}
+
+impl Blend {
+    /// Create a BLX-α crossover.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the bounds are not finite with `lower < upper`, or if
+    /// `p_alpha` is not in `[0, 1]`.
+    #[must_use]
+    pub const fn new(lower: f64, upper: f64, p_alpha: f64) -> Self {
+        validate_bounds(lower, upper);
+        assert!(
+            p_alpha >= 0.0 && p_alpha <= 1.0,
+            "p_alpha must be in [0, 1]"
+        );
+        Self {
+            p_alpha,
+            lower,
+            upper,
+        }
+    }
+
+    /// The extension fraction.
+    #[must_use]
+    pub const fn p_alpha(&self) -> f64 {
+        self.p_alpha
+    }
+
+    /// The scalar bounds `(lower, upper)`.
+    #[must_use]
+    pub const fn bounds(&self) -> (f64, f64) {
+        (self.lower, self.upper)
+    }
+}
+
+impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for Blend {
+    fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
+        let ga = a.genes();
+        let gb = b.genes();
+        debug_assert_eq!(
+            ga.len(),
+            gb.len(),
+            "crossover parents must have equal gene counts"
+        );
+        // The reference draws the uniform pairs for *all* positions up
+        // front — even where genes turn out (nearly) equal — so mirror
+        // that draw order.
+        let draws: Vec<(f64, f64)> = ga
+            .iter()
+            .zip(gb)
+            .map(|_| (rng.random::<f64>(), rng.random::<f64>()))
+            .collect();
+        let mut c1 = ga.to_vec();
+        let mut c2 = gb.to_vec();
+        for (i, (&v1, &v2)) in ga.iter().zip(gb).enumerate() {
+            if nearly_equal(v1, v2) {
+                continue;
+            }
+            let (lo, hi) = if v1 <= v2 { (v1, v2) } else { (v2, v1) };
+            let offset = self.p_alpha * (hi - lo);
+            let lo = lo - offset;
+            let diff = hi + offset - lo;
+            let (r1, r2) = draws[i];
+            c1[i] = reflect_boundary(lo + diff * r1, self.lower, self.upper);
+            c2[i] = reflect_boundary(lo + diff * r2, self.lower, self.upper);
+        }
+        (G::from_genes(c1), G::from_genes(c2))
+    }
+}
+
+/// Simulated binary crossover (SBX) for real-coded genomes.
+///
+/// For each gene pair the children are built from a shared distribution
+/// index `eta`: larger `eta` concentrates the children near the parents,
+/// smaller `eta` spreads them apart. The reference's exact scheme is
+/// preserved — one uniform draw per gene drives both children's spread
+/// factors, and the parent ordering swapped for the math is restored in
+/// the children — and results are clamped into the scalar bounds.
+///
+/// `eta` is clamped into `[5, 50]` (the reference's hard constraint);
+/// smaller effective spread simply cannot be expressed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SimulatedBinary {
+    eta: f64,
+    lower: f64,
+    upper: f64,
+}
+
+impl SimulatedBinary {
+    /// Create an SBX crossover.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the bounds are not finite with `lower < upper`, or if
+    /// `eta` is not finite (values outside `[5, 50]` are clamped).
+    #[must_use]
+    pub const fn new(lower: f64, upper: f64, eta: f64) -> Self {
+        validate_bounds(lower, upper);
+        assert!(eta.is_finite(), "eta must be finite");
+        let eta = if eta < 5.0 {
+            5.0
+        } else if eta > 50.0 {
+            50.0
+        } else {
+            eta
+        };
+        Self { eta, lower, upper }
+    }
+
+    /// The (clamped) distribution index.
+    #[must_use]
+    pub const fn eta(&self) -> f64 {
+        self.eta
+    }
+
+    /// The scalar bounds `(lower, upper)`.
+    #[must_use]
+    pub const fn bounds(&self) -> (f64, f64) {
+        (self.lower, self.upper)
+    }
+}
+
+impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for SimulatedBinary {
+    fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
+        let ga = a.genes();
+        let gb = b.genes();
+        debug_assert_eq!(
+            ga.len(),
+            gb.len(),
+            "crossover parents must have equal gene counts"
+        );
+        let eta_1 = self.eta + 1.0;
+        let inv_eta_1 = 1.0 / eta_1;
+        let mut c1 = ga.to_vec();
+        let mut c2 = gb.to_vec();
+        for i in 0..c1.len() {
+            let (mut x1, mut x2) = (c1[i], c2[i]);
+            if nearly_equal(x1, x2) {
+                continue;
+            }
+            // The math assumes x1 <= x2; remember the swap to undo it.
+            let swapped = x1 > x2;
+            if swapped {
+                std::mem::swap(&mut x1, &mut x2);
+            }
+            let denominator = x2 - x1;
+            let scale = 1.0_f64.max(x1.abs()).max(x2.abs());
+            if denominator.abs() <= 1e-15 * scale {
+                continue;
+            }
+            let beta1 = 1.0 + 2.0 * (x1 - self.lower) / denominator;
+            let beta2 = 1.0 + 2.0 * (self.upper - x2) / denominator;
+            let alpha1 = 2.0 - beta1.powf(-eta_1);
+            let alpha2 = 2.0 - beta2.powf(-eta_1);
+            // One shared draw drives both children (reference quirk,
+            // preserved for parity).
+            let r = rng.random::<f64>();
+            let beta_q1 = if r <= 1.0 / alpha1 {
+                (r * alpha1).powf(inv_eta_1)
+            } else {
+                (1.0 / (2.0 - r * alpha1)).powf(inv_eta_1)
+            };
+            let beta_q2 = if r <= 1.0 / alpha2 {
+                (r * alpha2).powf(inv_eta_1)
+            } else {
+                (1.0 / (2.0 - r * alpha2)).powf(inv_eta_1)
+            };
+            let sum = x1 + x2;
+            // Explicit `0.5 * (…)` rather than `f64::midpoint` to keep
+            // the reference's rounding behaviour bit-for-bit.
+            #[allow(clippy::manual_midpoint, reason = "reference parity")]
+            let v1 = (0.5 * (sum - beta_q1 * denominator)).clamp(self.lower, self.upper);
+            #[allow(clippy::manual_midpoint, reason = "reference parity")]
+            let v2 = (0.5 * (sum + beta_q2 * denominator)).clamp(self.lower, self.upper);
+            c1[i] = if swapped { v2 } else { v1 };
+            c2[i] = if swapped { v1 } else { v2 };
+        }
+        (G::from_genes(c1), G::from_genes(c2))
+    }
+}
+
 /// Concatenate two slices into one vector.
 fn splice<T: Clone>(left: &[T], right: &[T]) -> Vec<T> {
     let mut out = Vec::with_capacity(left.len() + right.len());
@@ -833,5 +1136,161 @@ mod tests {
     #[should_panic(expected = "at least 1")]
     fn multi_point_zero_panics() {
         let _ = MultiPoint::new(0);
+    }
+
+    #[test]
+    fn arithmetic_fixed_alpha_is_convex() {
+        let a = Floats::new(vec![0.0, 2.0, -1.0]);
+        let b = Floats::new(vec![1.0, 4.0, 3.0]);
+        let (c1, c2) =
+            Arithmetic::with_alpha(-2.0, 5.0, 0.25).cross(&a, &b, &mut StdRng::seed_from_u64(1));
+        // child1 = 0.25a + 0.75b, child2 = 0.75a + 0.25b.
+        for (i, (&g, want)) in c1.genes().iter().zip([0.75, 3.5, 2.0]).enumerate() {
+            assert!((g - want).abs() < 1e-12, "gene {i}: {g} != {want}");
+        }
+        for (i, (&g, want)) in c2.genes().iter().zip([0.25, 2.5, 0.0]).enumerate() {
+            assert!((g - want).abs() < 1e-12, "gene {i}: {g} != {want}");
+        }
+    }
+
+    #[test]
+    fn arithmetic_reflects_out_of_bounds_children() {
+        // Parents outside the operator bounds can blend outside them;
+        // the reflection must bring them back into [0, 1].
+        let a = Floats::new(vec![2.0]);
+        let b = Floats::new(vec![0.0]);
+        let (c1, c2) =
+            Arithmetic::with_alpha(0.0, 1.0, 0.9).cross(&a, &b, &mut StdRng::seed_from_u64(1));
+        // c1 = 1.8 → mirrors to 0.2; c2 = 0.2 stays.
+        assert!((c1.get(0) - 0.2).abs() < 1e-12);
+        assert!((c2.get(0) - 0.2).abs() < 1e-12);
+    }
+
+    #[test]
+    fn arithmetic_random_alpha_stays_within_bounds() {
+        let mut rng = StdRng::seed_from_u64(2);
+        let cx = Arithmetic::new(0.0, 1.0);
+        for _ in 0..200 {
+            let a = Floats::random_range(0.0, 1.0, 6, &mut rng);
+            let b = Floats::random_range(0.0, 1.0, 6, &mut rng);
+            let (c1, c2) = cx.cross(&a, &b, &mut rng);
+            for c in [&c1, &c2] {
+                assert!(c.genes().iter().all(|&g| (0.0..=1.0).contains(&g)));
+            }
+        }
+    }
+
+    #[test]
+    fn bounded_crossovers_clone_equal_parents() {
+        // Identical parents are (nearly) equal at every gene, so each
+        // operator must hand the parents back untouched.
+        let a = Floats::random_range(-1.0, 1.0, 8, &mut StdRng::seed_from_u64(3));
+        let mut rng = StdRng::seed_from_u64(4);
+        let (c1, c2) = Arithmetic::new(-1.0, 1.0).cross(&a, &a, &mut rng);
+        assert_eq!(c1, a);
+        assert_eq!(c2, a);
+        let (c1, c2) = Blend::new(-1.0, 1.0, 0.5).cross(&a, &a, &mut rng);
+        assert_eq!(c1, a);
+        assert_eq!(c2, a);
+        let (c1, c2) = SimulatedBinary::new(-1.0, 1.0, 20.0).cross(&a, &a, &mut rng);
+        assert_eq!(c1, a);
+        assert_eq!(c2, a);
+    }
+
+    #[test]
+    fn blend_children_stay_within_bounds() {
+        let mut rng = StdRng::seed_from_u64(5);
+        let cx = Blend::new(-1.0, 1.0, 0.5);
+        for _ in 0..200 {
+            let a = Floats::random_range(-1.0, 1.0, 6, &mut rng);
+            let b = Floats::random_range(-1.0, 1.0, 6, &mut rng);
+            let (c1, c2) = cx.cross(&a, &b, &mut rng);
+            for c in [&c1, &c2] {
+                assert!(c.genes().iter().all(|&g| (-1.0..=1.0).contains(&g)));
+            }
+        }
+    }
+
+    #[test]
+    fn blend_zero_alpha_interpolates_within_parent_span() {
+        let mut rng = StdRng::seed_from_u64(6);
+        let cx = Blend::new(-10.0, 10.0, 0.0);
+        for _ in 0..100 {
+            let a = Floats::random_range(-1.0, 1.0, 4, &mut rng);
+            let b = Floats::random_range(-1.0, 1.0, 4, &mut rng);
+            let (c1, c2) = cx.cross(&a, &b, &mut rng);
+            for (i, (&x, &y)) in a.genes().iter().zip(b.genes()).enumerate() {
+                let (lo, hi) = if x <= y { (x, y) } else { (y, x) };
+                assert!(
+                    (lo..=hi).contains(&c1.get(i)) && (lo..=hi).contains(&c2.get(i)),
+                    "gene {i} left the parent span"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn sbx_children_stay_within_bounds_and_vary() {
+        let mut rng = StdRng::seed_from_u64(7);
+        let cx = SimulatedBinary::new(-2.0, 2.0, 10.0);
+        let mut saw_difference = false;
+        for _ in 0..200 {
+            let a = Floats::random_range(-2.0, 2.0, 6, &mut rng);
+            let b = Floats::random_range(-2.0, 2.0, 6, &mut rng);
+            let (c1, c2) = cx.cross(&a, &b, &mut rng);
+            for c in [&c1, &c2] {
+                assert!(c.genes().iter().all(|&g| (-2.0..=2.0).contains(&g)));
+            }
+            if c1 != a || c2 != a {
+                saw_difference = true;
+            }
+        }
+        assert!(saw_difference, "SBX never moved off the parents");
+    }
+
+    #[test]
+    fn bounded_crossovers_are_seeded() {
+        let a = Floats::random_range(-1.0, 1.0, 8, &mut StdRng::seed_from_u64(8));
+        let b = Floats::random_range(-1.0, 1.0, 8, &mut StdRng::seed_from_u64(9));
+        let mut x = StdRng::seed_from_u64(10);
+        let mut y = StdRng::seed_from_u64(10);
+        assert_eq!(
+            Arithmetic::new(-1.0, 1.0).cross(&a, &b, &mut x),
+            Arithmetic::new(-1.0, 1.0).cross(&a, &b, &mut y)
+        );
+        assert_eq!(
+            Blend::new(-1.0, 1.0, 0.5).cross(&a, &b, &mut x),
+            Blend::new(-1.0, 1.0, 0.5).cross(&a, &b, &mut y)
+        );
+        assert_eq!(
+            SimulatedBinary::new(-1.0, 1.0, 20.0).cross(&a, &b, &mut x),
+            SimulatedBinary::new(-1.0, 1.0, 20.0).cross(&a, &b, &mut y)
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "alpha must be in [0, 1]")]
+    fn arithmetic_alpha_validated() {
+        let _ = Arithmetic::with_alpha(0.0, 1.0, 1.5);
+    }
+
+    #[test]
+    #[should_panic(expected = "p_alpha must be in [0, 1]")]
+    fn blend_alpha_validated() {
+        let _ = Blend::new(0.0, 1.0, -0.1);
+    }
+
+    #[test]
+    #[should_panic(expected = "bounds must be finite")]
+    fn bounded_bounds_validated() {
+        let _ = Arithmetic::new(f64::NAN, 1.0);
+        let _ = SimulatedBinary::new(1.0, 1.0, 10.0);
+    }
+
+    #[test]
+    fn sbx_eta_is_clamped_like_the_reference() {
+        assert_eq!(SimulatedBinary::new(0.0, 1.0, 1.0).eta(), 5.0);
+        assert_eq!(SimulatedBinary::new(0.0, 1.0, 100.0).eta(), 50.0);
+        assert_eq!(SimulatedBinary::new(0.0, 1.0, 20.0).eta(), 20.0);
     }
 }

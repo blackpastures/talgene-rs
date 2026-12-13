@@ -7,6 +7,7 @@
 use rand::Rng;
 use rand::seq::SliceRandom;
 
+use super::validate_bounds;
 use crate::genome::{BitGenome, Genome, Seq};
 
 /// Produces a mutated copy of a genome.
@@ -176,6 +177,83 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Gaussian {
     }
 }
 
+/// Polynomial mutation for real-coded genomes.
+///
+/// Perturbs **one** uniformly chosen gene per call: the new value is
+/// drawn from a polynomial distribution of index `eta` around the
+/// current value (larger `eta` means smaller, more local perturbations)
+/// and clamped into the scalar bounds. Genes are assumed to lie within
+/// the bounds.
+///
+/// Bounds are *scalar* in this version (the reference carries per-gene
+/// arrays); for per-gene bounds, wrap the operator or clamp with
+/// [`Floats::clamp_to`](crate::encoding::Floats::clamp_to).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Polynomial {
+    eta: f64,
+    lower: f64,
+    upper: f64,
+}
+
+impl Polynomial {
+    /// Create a polynomial mutator with distribution index `eta`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the bounds are not finite with `lower < upper`, or if
+    /// `eta` is not positive and finite.
+    #[must_use]
+    pub const fn new(lower: f64, upper: f64, eta: f64) -> Self {
+        validate_bounds(lower, upper);
+        assert!(
+            eta > 0.0 && eta.is_finite(),
+            "eta must be positive and finite"
+        );
+        Self { eta, lower, upper }
+    }
+
+    /// The distribution index.
+    #[must_use]
+    pub const fn eta(&self) -> f64 {
+        self.eta
+    }
+
+    /// The scalar bounds `(lower, upper)`.
+    #[must_use]
+    pub const fn bounds(&self) -> (f64, f64) {
+        (self.lower, self.upper)
+    }
+}
+
+impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Polynomial {
+    fn mutate(&self, genome: &G, rng: &mut R) -> G {
+        let mut genes = genome.genes().to_vec();
+        if genes.is_empty() {
+            return G::from_genes(genes);
+        }
+        let idx = rng.random_range(0..genes.len());
+        let old = genes[idx];
+        let span = self.upper - self.lower;
+        let eta_1 = self.eta + 1.0;
+        let m_power = 1.0 / eta_1;
+        // One uniform draw picks the perturbation direction *and* its
+        // magnitude (the reference's delta_q), in normalized [0, 1]
+        // coordinates relative to the bounds.
+        let u = rng.random::<f64>();
+        let new = if u <= 0.5 {
+            let base = 1.0 - (old - self.lower) / span;
+            let val = 2.0 * u + (1.0 - 2.0 * u) * base.powf(eta_1);
+            old + span * (val.powf(m_power) - 1.0)
+        } else {
+            let base = 1.0 - (self.upper - old) / span;
+            let val = 2.0 * (1.0 - u) + 2.0 * (u - 0.5) * base.powf(eta_1);
+            old + span * (1.0 - val.powf(m_power))
+        };
+        genes[idx] = new.clamp(self.lower, self.upper);
+        G::from_genes(genes)
+    }
+}
+
 /// Standard normal sample via the Box–Muller transform.
 ///
 /// Inline implementation keeps the dependency footprint at exactly `rand`.
@@ -188,6 +266,10 @@ fn standard_normal<R: Rng + ?Sized>(rng: &mut R) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    // Tests use fixed seeds and exactly representable values, so strict
+    // float comparisons are intentional.
+    #![allow(clippy::float_cmp)]
+
     use rand::SeedableRng;
     use rand::rngs::StdRng;
 
@@ -305,5 +387,89 @@ mod tests {
     #[should_panic(expected = "shuffle fraction")]
     fn shuffle_bad_fraction_panics() {
         let _ = Shuffle::new(1.5);
+    }
+
+    #[test]
+    fn polynomial_changes_at_most_one_gene() {
+        let mut rng = StdRng::seed_from_u64(1);
+        let mu = Polynomial::new(-1.0, 1.0, 20.0);
+        let g = Floats::random_range(-1.0, 1.0, 10, &mut rng);
+        let before = g.genes().to_vec();
+        for _ in 0..100 {
+            let m = mu.mutate(&g, &mut rng);
+            assert_eq!(m.len(), 10);
+            let changed = m
+                .genes()
+                .iter()
+                .zip(&before)
+                .filter(|&(&a, &b)| a != b)
+                .count();
+            assert!(changed <= 1, "{changed} genes changed in one call");
+        }
+    }
+
+    #[test]
+    fn polynomial_stays_within_bounds() {
+        let mut rng = StdRng::seed_from_u64(2);
+        let mu = Polynomial::new(-2.0, 2.0, 20.0);
+        for _ in 0..200 {
+            let g = Floats::random_range(-2.0, 2.0, 6, &mut rng);
+            let m = mu.mutate(&g, &mut rng);
+            assert!(m.genes().iter().all(|&x| (-2.0..=2.0).contains(&x)));
+        }
+    }
+
+    #[test]
+    fn polynomial_large_eta_is_local() {
+        let mut rng = StdRng::seed_from_u64(3);
+        let mu = Polynomial::new(0.0, 1.0, 1000.0);
+        let g = Floats::random_range(0.0, 1.0, 8, &mut rng);
+        let mut max_delta = 0.0_f64;
+        for _ in 0..500 {
+            let m = mu.mutate(&g, &mut rng);
+            for (&a, &b) in m.genes().iter().zip(g.genes()) {
+                max_delta = max_delta.max((a - b).abs());
+            }
+        }
+        assert!(
+            max_delta < 0.1,
+            "eta=1000 should stay local, moved {max_delta}"
+        );
+    }
+
+    #[test]
+    fn polynomial_handles_empty_genome() {
+        let mut rng = StdRng::seed_from_u64(4);
+        let m = Polynomial::new(0.0, 1.0, 20.0).mutate(&Floats::new(vec![]), &mut rng);
+        assert!(m.is_empty());
+    }
+
+    #[test]
+    fn polynomial_is_seeded() {
+        let g = Floats::random_range(-1.0, 1.0, 8, &mut StdRng::seed_from_u64(5));
+        let mut a = StdRng::seed_from_u64(6);
+        let mut b = StdRng::seed_from_u64(6);
+        let mu = Polynomial::new(-1.0, 1.0, 20.0);
+        for _ in 0..20 {
+            assert_eq!(mu.mutate(&g, &mut a), mu.mutate(&g, &mut b));
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "eta must be positive")]
+    fn polynomial_zero_eta_panics() {
+        let _ = Polynomial::new(0.0, 1.0, 0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "eta must be positive")]
+    fn polynomial_negative_eta_panics() {
+        let _ = Polynomial::new(0.0, 1.0, -5.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "bounds must be finite")]
+    fn polynomial_bad_bounds_panics() {
+        let _ = Polynomial::new(1.0, 1.0, 20.0);
     }
 }

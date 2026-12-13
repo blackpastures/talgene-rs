@@ -40,8 +40,9 @@
 //!   are small, object-safe traits; the built-in implementations cover
 //!   selection (tournament, roulette, rank, exponential-rank,
 //!   neighborhood, …), recombination (single/multi point, uniform,
-//!   half-uniform, cycle, prefix-order, order-based) and mutation
-//!   (bit-flip, swap, shuffle, inversion, Gaussian).
+//!   half-uniform, cycle, prefix-order, order-based, arithmetic, blend,
+//!   SBX) and mutation (bit-flip, swap, shuffle, inversion, Gaussian,
+//!   polynomial).
 //! - [`Evolver`]: a fluent builder *and* an [`Iterator`] of
 //!   [`Generation`]s, with composable termination [`Criterion`]s.
 //! - [`Islands`]: the island model — several [`Evolver`]s evolving
@@ -109,10 +110,11 @@ pub use crate::island::{
     MetaMigration, Migrator, RandomGraphMigration, RandomMigration, StarConnectedMigration,
 };
 pub use crate::operators::{
-    BitFlip, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian, HalfUniform, Inversion,
-    LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint, Mutator, Neighborhood,
-    OrderCross, PartialMatched, PositionBased, PrefixOrder, Random, Roulette, Selector, Shuffle,
-    SinglePoint, StochasticUniversal, Swap, Tournament, Truncation, Uniform,
+    Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
+    HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint,
+    Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased, PrefixOrder,
+    Random, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Swap,
+    Tournament, Truncation, Uniform,
 };
 
 /// Adapt a **minimization** objective into talgene's maximize convention.
@@ -169,10 +171,11 @@ pub mod prelude {
     };
     pub use crate::minimize;
     pub use crate::operators::{
-        BitFlip, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian, HalfUniform, Inversion,
-        LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint, Mutator, Neighborhood,
-        OrderCross, PartialMatched, PositionBased, PrefixOrder, Random, Roulette, Selector,
-        Shuffle, SinglePoint, StochasticUniversal, Swap, Tournament, Truncation, Uniform,
+        Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
+        HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint,
+        Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased, PrefixOrder,
+        Random, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal,
+        Swap, Tournament, Truncation, Uniform,
     };
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};

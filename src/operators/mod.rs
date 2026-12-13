@@ -41,7 +41,8 @@
 //!   [`Permutation`](crate::Permutation) that preserves the permutation,
 //!   which redrawing genes at random would not.
 //! - [`Gaussian`] works on any [`Seq`] whose genes are `f64` (including
-//!   [`Floats`](crate::Floats)).
+//!   [`Floats`](crate::Floats)); [`Polynomial`] does the same but keeps
+//!   the result inside scalar bounds.
 //!
 //! If your custom genome needs another mutation — say, one that redraws
 //! genes from your own distribution — implement [`Mutator`] for it (the
@@ -54,10 +55,10 @@ mod mutation;
 mod selection;
 
 pub use crossover::{
-    Crossover, Cycle, HalfUniform, MultiPoint, OrderCross, PartialMatched, PositionBased,
-    PrefixOrder, SinglePoint, Uniform,
+    Arithmetic, Blend, Crossover, Cycle, HalfUniform, MultiPoint, OrderCross, PartialMatched,
+    PositionBased, PrefixOrder, SimulatedBinary, SinglePoint, Uniform,
 };
-pub use mutation::{BitFlip, Gaussian, Inversion, Mutator, Shuffle, Swap};
+pub use mutation::{BitFlip, Gaussian, Inversion, Mutator, Polynomial, Shuffle, Swap};
 pub use selection::{
     Boltzmann, ExponentialRank, LinearRank, Neighborhood, Random, Roulette, Selector,
     StochasticUniversal, Tournament, Truncation,
@@ -67,6 +68,45 @@ use rand::Rng;
 
 use crate::genome::{Genome, Seq};
 use crate::individual::{Individual, Population};
+
+/// Validates the scalar bound pair shared by the bounded real-coded
+/// operators ([`Arithmetic`], [`Blend`], [`SimulatedBinary`],
+/// [`Polynomial`]).
+const fn validate_bounds(lower: f64, upper: f64) {
+    assert!(
+        lower.is_finite() && upper.is_finite() && lower < upper,
+        "bounds must be finite with lower < upper"
+    );
+}
+
+/// Mirrors an out-of-bounds value back into `[lower, upper]` (the
+/// reference implementation's `reflect_boundary`).
+///
+/// The value is shifted relative to `lower` and wrapped within
+/// `2 * (upper - lower)` — one full "bounce" (forth and back) cycle — so
+/// values far outside the box land where repeated mirroring would put
+/// them.
+fn reflect_boundary(value: f64, lower: f64, upper: f64) -> f64 {
+    let span = upper - lower;
+    // `rem_euclid` matches Python's `%` (non-negative for a positive
+    // modulus), which the reference's wrap-around relies on.
+    let relative = (value - lower).rem_euclid(2.0 * span);
+    if relative > span {
+        // Second half of the cycle: reflecting back from `upper`.
+        upper - (relative - span)
+    } else {
+        lower + relative
+    }
+}
+
+/// Whether `a` and `b` are equal within the reference implementation's
+/// tolerances (`math.isclose(rel_tol = 1e-9, abs_tol = 1e-15)`).
+///
+/// The bounded crossover operators skip gene pairs within these
+/// tolerances, keeping the parents' values as-is.
+fn nearly_equal(a: f64, b: f64) -> bool {
+    (a - b).abs() <= (1e-9 * a.abs().max(b.abs())).max(1e-15)
+}
 
 /// A crossover that picks one of several [`Crossover`]s uniformly at
 /// random per call.
@@ -350,5 +390,48 @@ mod tests {
         let p1 = Bits::random(8, &mut StdRng::seed_from_u64(9));
         let p2 = Bits::random(8, &mut StdRng::seed_from_u64(10));
         assert_eq!(x.cross(&p1, &p2, &mut a), y.cross(&p1, &p2, &mut b));
+    }
+
+    #[test]
+    fn reflect_boundary_mirrors_out_of_bounds_values() {
+        // In-bounds values pass through untouched.
+        assert_eq!(reflect_boundary(0.5, 0.0, 1.0), 0.5);
+        assert_eq!(reflect_boundary(0.0, 0.0, 1.0), 0.0);
+        assert_eq!(reflect_boundary(1.0, 0.0, 1.0), 1.0);
+        // One bounce: 1.5 mirrors to 0.5, -0.5 wraps through the cycle
+        // (relative 1.5 > span) to 0.5.
+        assert_eq!(reflect_boundary(1.5, 0.0, 1.0), 0.5);
+        assert_eq!(reflect_boundary(-0.5, 0.0, 1.0), 0.5);
+        // Two bounces: 2.5 lands back at 0.5, -1.5 at 0.5.
+        assert_eq!(reflect_boundary(2.5, 0.0, 1.0), 0.5);
+        assert_eq!(reflect_boundary(-1.5, 0.0, 1.0), 0.5);
+        // Offset box.
+        assert_eq!(reflect_boundary(7.0, 2.0, 5.0), 3.0);
+        assert_eq!(reflect_boundary(1.0, 2.0, 5.0), 3.0);
+    }
+
+    #[test]
+    fn nearly_equal_matches_reference_tolerances() {
+        assert!(nearly_equal(1.0, 1.0));
+        assert!(nearly_equal(0.0, 0.0));
+        // Within rel_tol = 1e-9.
+        assert!(nearly_equal(1.0, 1.0 + 1e-12));
+        assert!(nearly_equal(1e6, 1e6 + 1e-4)); // 1e6 * 1e-9 = 1e-3 slack
+        // Outside both tolerances.
+        assert!(!nearly_equal(1.0, 1.0 + 1e-6));
+        assert!(!nearly_equal(0.0, 1e-12)); // abs_tol = 1e-15
+        assert!(!nearly_equal(1.0, -1.0));
+    }
+
+    #[test]
+    #[should_panic(expected = "lower < upper")]
+    fn validate_bounds_rejects_degenerate() {
+        validate_bounds(1.0, 1.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "lower < upper")]
+    fn validate_bounds_rejects_inverted() {
+        validate_bounds(2.0, -2.0);
     }
 }
