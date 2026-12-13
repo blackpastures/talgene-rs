@@ -512,10 +512,15 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
     {
         assert!(num_islands >= 1, "island model needs at least one island");
         let mut rng = rng;
-        let evolvers = (0..num_islands)
+        let evolvers: Vec<_> = (0..num_islands)
             .map(|_| {
                 let sub_rng = R::seed_from_u64(rng.random::<u64>());
-                Evolver::random(size, &init, fitness.clone(), sub_rng)
+                let mut ev = Evolver::random(size, &init, fitness.clone(), sub_rng);
+                // The islands yield the initial population themselves, so
+                // each evolver's generation-0 snapshot must not eat the
+                // first breeding call.
+                ev.skip_initial_generation();
+                ev
             })
             .collect();
 
@@ -667,8 +672,16 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
             .as_ref()
             .is_some_and(|pred| population.iter().any(|ind| pred(ind.genome())));
 
-        let generation =
-            Generation::new(self.index, population, best_ever, stagnation, has_solution);
+        // Total spend across all islands (offspring evaluations only).
+        let evaluations: usize = self.evolvers.iter().map(Evolver::evaluations).sum();
+        let generation = Generation::new(
+            self.index,
+            population,
+            best_ever,
+            stagnation,
+            evaluations,
+            has_solution,
+        );
         self.index += 1;
 
         if self.criteria.iter().any(|c| c.stop(&generation)) {
@@ -723,7 +736,8 @@ where
     ///
     /// Iterates until a criterion fires. The result carries the last merged
     /// generation, the best individual ever seen across all islands, the
-    /// generation count and the wall-clock duration.
+    /// generation count, the fitness evaluations spent across all islands
+    /// and the wall-clock duration.
     ///
     /// # Panics
     ///
@@ -739,7 +753,8 @@ where
         let best = self
             .best_ever
             .expect("best_ever set with the first generation");
-        RunResult::new(generation, best, self.index, started.elapsed())
+        let evaluations: usize = self.evolvers.iter().map(Evolver::evaluations).sum();
+        RunResult::new(generation, best, self.index, evaluations, started.elapsed())
     }
 }
 
@@ -796,7 +811,8 @@ where
         let best = self
             .best_ever
             .expect("best_ever set with the first generation");
-        RunResult::new(generation, best, self.index, started.elapsed())
+        let evaluations: usize = self.evolvers.iter().map(Evolver::evaluations).sum();
+        RunResult::new(generation, best, self.index, evaluations, started.elapsed())
     }
 }
 
@@ -1191,6 +1207,26 @@ mod tests {
             "expected near-optimal OneMax, got {}",
             result.best().fitness()
         );
+    }
+
+    #[test]
+    fn islands_sum_evaluations_across_islands() {
+        // 2 islands × population 4 with no elitism or operators breeds
+        // 4 offspring per island per generation. max_generations(3)
+        // yields generations 0..=2, of which only 1 and 2 breed:
+        // 2 islands × 2 generations × 4 = 16.
+        let result = Islands::new(
+            2,
+            4,
+            |rng| Bits::random(6, rng),
+            onemax,
+            StdRng::seed_from_u64(12),
+        )
+        .max_generations(3)
+        .run();
+        assert_eq!(result.generations_run(), 3);
+        assert_eq!(result.evaluations(), 16);
+        assert_eq!(result.generation().evaluations(), 16);
     }
 
     #[test]

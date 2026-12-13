@@ -100,8 +100,8 @@ pub mod scalarize;
 pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::evolve::{
-    Criterion, Evolver, FitnessTarget, Generation, MaxGenerations, NoImprovement, RunResult,
-    SolutionFound, StopWhen,
+    Criterion, Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
+    RunResult, SolutionFound, StopWhen,
 };
 pub use crate::genome::{BitGenome, Genome, Seq};
 pub use crate::individual::{Individual, Population};
@@ -160,8 +160,8 @@ pub mod prelude {
     pub use crate::converge::{AdaptiveRates, average_hamming_distance};
     pub use crate::encoding::{Bits, Floats, Permutation};
     pub use crate::evolve::{
-        Criterion, Evolver, FitnessTarget, Generation, MaxGenerations, NoImprovement, RunResult,
-        SolutionFound, StopWhen,
+        Criterion, Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations,
+        NoImprovement, RunResult, SolutionFound, StopWhen,
     };
     pub use crate::genome::{BitGenome, Genome, Seq};
     pub use crate::individual::{Individual, Population};
