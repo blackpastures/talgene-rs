@@ -543,7 +543,7 @@ where
         let generation = Generation::new(
             self.index,
             self.population.clone(),
-            best_ever,
+            Some(best_ever),
             stagnation,
             self.evaluations,
             has_solution,
@@ -587,7 +587,7 @@ where
         let best = self.best_ever.expect("best_ever set with the first step");
         RunResult::new(
             generation,
-            best,
+            Some(best),
             self.index,
             self.evaluations,
             started.elapsed(),

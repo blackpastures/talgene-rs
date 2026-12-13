@@ -678,7 +678,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
         let generation = Generation::new(
             self.index,
             population,
-            best_ever,
+            Some(best_ever),
             stagnation,
             evaluations,
             has_solution,
@@ -755,7 +755,13 @@ where
             .best_ever
             .expect("best_ever set with the first generation");
         let evaluations: usize = self.evolvers.iter().map(Evolver::evaluations).sum();
-        RunResult::new(generation, best, self.index, evaluations, started.elapsed())
+        RunResult::new(
+            generation,
+            Some(best),
+            self.index,
+            evaluations,
+            started.elapsed(),
+        )
     }
 }
 
@@ -813,7 +819,13 @@ where
             .best_ever
             .expect("best_ever set with the first generation");
         let evaluations: usize = self.evolvers.iter().map(Evolver::evaluations).sum();
-        RunResult::new(generation, best, self.index, evaluations, started.elapsed())
+        RunResult::new(
+            generation,
+            Some(best),
+            self.index,
+            evaluations,
+            started.elapsed(),
+        )
     }
 }
 

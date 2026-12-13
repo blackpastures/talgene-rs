@@ -84,10 +84,11 @@
 //!   [`MultiObjectiveEvolver`] accepts any [`VectorSelector`] and defaults to
 //!   [`ParetoTournament`] of size 2.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use rand::Rng;
 
+use crate::evolve::{Generation, RunResult};
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
 use crate::operators::{Crossover, Mutator};
@@ -283,79 +284,6 @@ impl<G: Genome, R: Rng> VectorSelector<G, R> for FrontSelector {
     }
 }
 
-/// A snapshot of one generation of multi-objective evolution.
-///
-/// The vector-objective counterpart of [`Generation`](crate::evolve::Generation).
-/// There is no single "best" individual, so instead of `best_ever` /
-/// `stagnation` / `best_fitness` this carries the indices of the individuals on
-/// the current **Pareto front** (the non-dominated set, maximization
-/// convention).
-#[derive(Clone, Debug)]
-pub struct VectorGeneration<G: Genome> {
-    index: usize,
-    population: Population<G, Vec<f64>>,
-    front: Vec<usize>,
-    evaluations: usize,
-    has_solution: bool,
-}
-
-impl<G: Genome> VectorGeneration<G> {
-    /// Zero-based generation index (0 = starting population).
-    #[must_use]
-    pub const fn index(&self) -> usize {
-        self.index
-    }
-
-    /// The population of this generation.
-    #[must_use]
-    pub fn population(&self) -> &Population<G, Vec<f64>> {
-        &self.population
-    }
-
-    /// Consume the generation, returning its population.
-    #[must_use]
-    pub fn into_population(self) -> Population<G, Vec<f64>> {
-        self.population
-    }
-
-    /// Indices (into [`population`](Self::population)) of the individuals on
-    /// the Pareto front, in ascending order.
-    #[must_use]
-    pub fn front(&self) -> &[usize] {
-        &self.front
-    }
-
-    /// The individuals on the Pareto front, in ascending index order.
-    #[must_use]
-    pub fn front_individuals(&self) -> Vec<&Individual<G, Vec<f64>>> {
-        self.front
-            .iter()
-            .map(|&idx| &self.population.individuals()[idx])
-            .collect()
-    }
-
-    /// Number of individuals on the Pareto front.
-    #[must_use]
-    pub fn front_size(&self) -> usize {
-        self.front.len()
-    }
-
-    /// Objective evaluations the engine had spent when this generation was
-    /// produced (offspring only — the initial population is evaluated by the
-    /// caller or by [`MultiObjectiveEvolver::random`] and is not counted).
-    #[must_use]
-    pub const fn evaluations(&self) -> usize {
-        self.evaluations
-    }
-
-    /// Whether at least one individual of this generation satisfied the
-    /// [`solution_when`](MultiObjectiveEvolver::solution_when) predicate.
-    #[must_use]
-    pub const fn has_solution(&self) -> bool {
-        self.has_solution
-    }
-}
-
 /// A termination condition for [`MultiObjectiveEvolver`], checked after every
 /// generation.
 ///
@@ -363,7 +291,7 @@ impl<G: Genome> VectorGeneration<G> {
 /// Composable: the run stops as soon as any criterion returns `true`.
 pub trait VectorCriterion<G: Genome>: Send + Sync {
     /// Whether evolution must stop after `generation`.
-    fn stop(&self, generation: &VectorGeneration<G>) -> bool;
+    fn stop(&self, generation: &Generation<G, Vec<f64>>) -> bool;
 }
 
 /// Stop after `max` generations (including the starting population).
@@ -392,13 +320,13 @@ impl MaxVectorGenerations {
 }
 
 impl<G: Genome> VectorCriterion<G> for MaxVectorGenerations {
-    fn stop(&self, generation: &VectorGeneration<G>) -> bool {
+    fn stop(&self, generation: &Generation<G, Vec<f64>>) -> bool {
         generation.index() + 1 >= self.max
     }
 }
 
 /// Stop once the engine has spent `max` objective evaluations (see
-/// [`VectorGeneration::evaluations`]).
+/// [`Generation::evaluations`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MaxVectorEvaluations {
     max: usize,
@@ -424,7 +352,7 @@ impl MaxVectorEvaluations {
 }
 
 impl<G: Genome> VectorCriterion<G> for MaxVectorEvaluations {
-    fn stop(&self, generation: &VectorGeneration<G>) -> bool {
+    fn stop(&self, generation: &Generation<G, Vec<f64>>) -> bool {
         generation.evaluations() >= self.max
     }
 }
@@ -444,7 +372,7 @@ impl<G: Genome> VectorCriterion<G> for MaxVectorEvaluations {
 ///     objectives,
 ///     StdRng::seed_from_u64(0),
 /// )
-/// .stop_when(VectorStopWhen::new(|generation: &talgene::multiobjective::VectorGeneration<Bits>| {
+/// .stop_when(VectorStopWhen::new(|generation: &talgene::Generation<Bits, Vec<f64>>| {
 ///     generation.front_size() >= 1
 /// }));
 /// assert!(evolver.next().is_some());
@@ -464,74 +392,15 @@ impl<F> VectorStopWhen<F> {
 
 impl<G: Genome, F> VectorCriterion<G> for VectorStopWhen<F>
 where
-    F: Fn(&VectorGeneration<G>) -> bool + Send + Sync,
+    F: Fn(&Generation<G, Vec<f64>>) -> bool + Send + Sync,
 {
-    fn stop(&self, generation: &VectorGeneration<G>) -> bool {
+    fn stop(&self, generation: &Generation<G, Vec<f64>>) -> bool {
         (self.pred)(generation)
     }
 }
 
-/// The outcome of a completed multi-objective run
-/// ([`MultiObjectiveEvolver::run`]).
-///
-/// There is no single best individual: the result carries the final **Pareto
-/// front** — the set of non-dominated solutions found.
-#[derive(Clone, Debug)]
-pub struct VectorRunResult<G: Genome> {
-    generation: VectorGeneration<G>,
-    front: Vec<Individual<G, Vec<f64>>>,
-    generations_run: usize,
-    evaluations: usize,
-    elapsed: Duration,
-}
-
-impl<G: Genome> VectorRunResult<G> {
-    /// The last generation produced.
-    #[must_use]
-    pub fn generation(&self) -> &VectorGeneration<G> {
-        &self.generation
-    }
-
-    /// Consume the result, returning the last generation.
-    #[must_use]
-    pub fn into_generation(self) -> VectorGeneration<G> {
-        self.generation
-    }
-
-    /// The final Pareto front: the non-dominated individuals found.
-    #[must_use]
-    pub fn front(&self) -> &[Individual<G, Vec<f64>>] {
-        &self.front
-    }
-
-    /// Consume the result, returning the final Pareto front.
-    #[must_use]
-    pub fn into_front(self) -> Vec<Individual<G, Vec<f64>>> {
-        self.front
-    }
-
-    /// Number of generations produced (including the starting population).
-    #[must_use]
-    pub const fn generations_run(&self) -> usize {
-        self.generations_run
-    }
-
-    /// Objective evaluations the run spent (offspring only — see
-    /// [`VectorGeneration::evaluations`]).
-    #[must_use]
-    pub const fn evaluations(&self) -> usize {
-        self.evaluations
-    }
-
-    /// Wall-clock time the run took.
-    #[must_use]
-    pub const fn elapsed(&self) -> Duration {
-        self.elapsed
-    }
-}
-
 /// The multi-objective genetic algorithm engine: a fluent builder *and* an
-/// [`Iterator`] of [`VectorGeneration`]s.
+/// [`Iterator`] of [`Generation`]s.
 ///
 /// `G` is the genome, `F` the vector objective (`Fn(&G) -> Vec<f64>`, every
 /// component maximized), `R` the random number generator. Build with
@@ -703,13 +572,13 @@ impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R> {
     /// [`MultiObjectiveEvolver::solution_when`]).
     #[must_use]
     pub fn stop_on_solution(self) -> Self {
-        self.stop_when(VectorStopWhen::new(|generation: &VectorGeneration<G>| {
-            generation.has_solution()
-        }))
+        self.stop_when(VectorStopWhen::new(
+            |generation: &Generation<G, Vec<f64>>| generation.has_solution(),
+        ))
     }
 
     /// Mark individuals satisfying `pred` as solutions: generations containing
-    /// at least one report [`VectorGeneration::has_solution`] `true`, and
+    /// at least one report [`Generation::has_solution`] `true`, and
     /// [`MultiObjectiveEvolver::stop_on_solution`] then stops the run.
     #[must_use]
     pub fn solution_when<P>(mut self, pred: P) -> Self
@@ -880,9 +749,12 @@ where
         Population::new(next)
     }
 
-    /// Consume a finished population into a [`VectorGeneration`], computing its
+    /// Consume a finished population into a [`Generation`], computing its
     /// Pareto front and checking termination criteria.
-    fn finish_generation(&mut self, population: Population<G, Vec<f64>>) -> VectorGeneration<G> {
+    fn finish_generation(
+        &mut self,
+        population: Population<G, Vec<f64>>,
+    ) -> Generation<G, Vec<f64>> {
         let front = pareto_front_of(&population);
 
         let has_solution = self
@@ -890,13 +762,13 @@ where
             .as_ref()
             .is_some_and(|pred| population.iter().any(|ind| pred(ind.genome())));
 
-        let generation = VectorGeneration {
-            index: self.index,
+        let generation = Generation::with_front(
+            self.index,
             population,
             front,
-            evaluations: self.evaluations,
+            self.evaluations,
             has_solution,
-        };
+        );
         self.index += 1;
 
         if self.criteria.iter().any(|c| c.stop(&generation)) {
@@ -907,7 +779,7 @@ where
     }
 
     /// Produce the next generation (evaluating offspring serially).
-    fn make_generation(&mut self) -> VectorGeneration<G> {
+    fn make_generation(&mut self) -> Generation<G, Vec<f64>> {
         if self.index == 0 {
             let population = self.population.clone();
             return self.finish_generation(population);
@@ -933,9 +805,9 @@ where
     ///
     /// Never panics on its own, but loops forever if no termination criterion
     /// was configured.
-    pub fn run(mut self) -> VectorRunResult<G> {
+    pub fn run(mut self) -> RunResult<G, Vec<f64>> {
         let started = self.started;
-        let mut last: Option<VectorGeneration<G>> = None;
+        let mut last: Option<Generation<G, Vec<f64>>> = None;
         while !self.finished {
             last = Some(self.make_generation());
         }
@@ -945,13 +817,13 @@ where
             .into_iter()
             .cloned()
             .collect();
-        VectorRunResult {
-            generations_run: self.index,
-            evaluations: self.evaluations,
-            elapsed: started.elapsed(),
+        RunResult::with_front(
             generation,
             front,
-        }
+            self.index,
+            self.evaluations,
+            started.elapsed(),
+        )
     }
 }
 
@@ -959,7 +831,7 @@ impl<G: Genome, F, R: Rng> Iterator for MultiObjectiveEvolver<G, F, R>
 where
     F: Fn(&G) -> Vec<f64>,
 {
-    type Item = VectorGeneration<G>;
+    type Item = Generation<G, Vec<f64>>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.finished {
@@ -974,6 +846,8 @@ mod tests {
     // Tests use fixed seeds and exactly representable values, so strict float
     // comparisons and small index casts are intentional.
     #![allow(clippy::float_cmp, clippy::cast_precision_loss)]
+
+    use std::time::Duration;
 
     use rand::SeedableRng;
     use rand::rngs::StdRng;

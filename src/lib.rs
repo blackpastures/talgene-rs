@@ -122,8 +122,7 @@ pub use crate::island::{
 };
 pub use crate::multiobjective::{
     FrontSelector, MaxVectorEvaluations, MaxVectorGenerations, MultiObjectiveEvolver,
-    ParetoTournament, VectorCriterion, VectorGeneration, VectorRunResult, VectorSelector,
-    VectorStopWhen,
+    ParetoTournament, VectorCriterion, VectorSelector, VectorStopWhen,
 };
 pub use crate::operators::{
     Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
@@ -189,8 +188,7 @@ pub mod prelude {
     pub use crate::minimize;
     pub use crate::multiobjective::{
         FrontSelector, MaxVectorEvaluations, MaxVectorGenerations, MultiObjectiveEvolver,
-        ParetoTournament, VectorCriterion, VectorGeneration, VectorRunResult, VectorSelector,
-        VectorStopWhen,
+        ParetoTournament, VectorCriterion, VectorSelector, VectorStopWhen,
     };
     pub use crate::operators::{
         Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,

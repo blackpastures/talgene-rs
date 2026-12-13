@@ -39,27 +39,38 @@ use crate::operators::{Crossover, Mutator, Random, Selector};
 /// A snapshot of one generation of the evolution.
 ///
 /// Yielded by the [`Evolver`] iterator. Carries the full population plus
-/// run-level context: the best individual seen so far, how many generations
-/// have passed without improvement, the number of fitness evaluations spent
-/// so far, and whether any individual satisfied the
+/// run-level context: the number of fitness evaluations spent so far and
+/// whether any individual satisfied the
 /// [`solution_when`](Evolver::solution_when) predicate.
+///
+/// The objective type `O` defaults to `f64` (the scalar case). Objective-
+/// specific summaries live in dedicated impl blocks:
+///
+/// - `O = f64`: [`best_ever`](Self::best_ever),
+///   [`stagnation`](Self::stagnation), [`best_fitness`](Self::best_fitness)
+///   (total-order concepts).
+/// - `O = Vec<f64>`: [`front`](Self::front),
+///   [`front_individuals`](Self::front_individuals),
+///   [`front_size`](Self::front_size) (dominance concepts).
 #[derive(Clone, Debug)]
-pub struct Generation<G: Genome> {
+pub struct Generation<G: Genome, O = f64> {
     index: usize,
-    population: Population<G>,
-    best_ever: Individual<G>,
+    population: Population<G, O>,
+    best_ever: Option<Individual<G, O>>,
     stagnation: usize,
     evaluations: usize,
     has_solution: bool,
+    front: Vec<usize>,
 }
 
-impl<G: Genome> Generation<G> {
-    /// Crate-internal constructor (used by the island model to build
-    /// merged generations).
+impl<G: Genome, O> Generation<G, O> {
+    /// Crate-internal constructor for engines that track a best-ever
+    /// individual (scalar evolution, island model, steady state). The
+    /// Pareto front is always empty for these engines.
     pub(crate) fn new(
         index: usize,
-        population: Population<G>,
-        best_ever: Individual<G>,
+        population: Population<G, O>,
+        best_ever: Option<Individual<G, O>>,
         stagnation: usize,
         evaluations: usize,
         has_solution: bool,
@@ -71,6 +82,28 @@ impl<G: Genome> Generation<G> {
             stagnation,
             evaluations,
             has_solution,
+            front: Vec::new(),
+        }
+    }
+
+    /// Crate-internal constructor for front-tracking engines (multi-objective
+    /// evolution): best-ever / stagnation stay unset, the front carries the
+    /// generation's summary.
+    pub(crate) fn with_front(
+        index: usize,
+        population: Population<G, O>,
+        front: Vec<usize>,
+        evaluations: usize,
+        has_solution: bool,
+    ) -> Self {
+        Self {
+            index,
+            population,
+            best_ever: None,
+            stagnation: 0,
+            evaluations,
+            has_solution,
+            front,
         }
     }
 
@@ -82,30 +115,17 @@ impl<G: Genome> Generation<G> {
 
     /// The population of this generation.
     #[must_use]
-    pub const fn population(&self) -> &Population<G> {
+    pub const fn population(&self) -> &Population<G, O> {
         &self.population
     }
 
     /// Consume the generation, returning its population.
     #[must_use]
-    pub fn into_population(self) -> Population<G> {
+    pub fn into_population(self) -> Population<G, O> {
         self.population
     }
 
-    /// The best individual seen across all generations so far.
-    #[must_use]
-    pub const fn best_ever(&self) -> &Individual<G> {
-        &self.best_ever
-    }
-
-    /// Number of consecutive generations without improvement of
-    /// [`best_ever`](Self::best_ever). Zero right after an improvement.
-    #[must_use]
-    pub const fn stagnation(&self) -> usize {
-        self.stagnation
-    }
-
-    /// Fitness evaluations the engine had spent when this generation was
+    /// Objective evaluations the engine had spent when this generation was
     /// produced (offspring only — the initial population is evaluated by
     /// the caller or by [`Evolver::random`] and is not counted).
     #[must_use]
@@ -119,11 +139,57 @@ impl<G: Genome> Generation<G> {
     pub const fn has_solution(&self) -> bool {
         self.has_solution
     }
+}
+
+impl<G: Genome> Generation<G, f64> {
+    /// The best individual seen across all generations so far.
+    ///
+    /// # Panics
+    ///
+    /// Never panics in practice: scalar engines set `best_ever` with the
+    /// first generation.
+    #[must_use]
+    pub fn best_ever(&self) -> &Individual<G, f64> {
+        self.best_ever
+            .as_ref()
+            .expect("best_ever is set with the first generation")
+    }
+
+    /// Number of consecutive generations without improvement of
+    /// [`best_ever`](Self::best_ever). Zero right after an improvement.
+    #[must_use]
+    pub const fn stagnation(&self) -> usize {
+        self.stagnation
+    }
 
     /// Best fitness within this generation (higher is better).
     #[must_use]
     pub fn best_fitness(&self) -> f64 {
         self.population.best_fitness()
+    }
+}
+
+impl<G: Genome> Generation<G, Vec<f64>> {
+    /// Indices (into [`population`](Self::population)) of the individuals
+    /// on the Pareto front, in ascending order.
+    #[must_use]
+    pub fn front(&self) -> &[usize] {
+        &self.front
+    }
+
+    /// The individuals on the Pareto front, in ascending index order.
+    #[must_use]
+    pub fn front_individuals(&self) -> Vec<&Individual<G, Vec<f64>>> {
+        self.front
+            .iter()
+            .map(|&idx| &self.population.individuals()[idx])
+            .collect()
+    }
+
+    /// Number of individuals on the Pareto front.
+    #[must_use]
+    pub fn front_size(&self) -> usize {
+        self.front.len()
     }
 }
 
@@ -306,20 +372,29 @@ where
 }
 
 /// The outcome of a completed run ([`Evolver::run`]).
+///
+/// The objective type `O` defaults to `f64` (the scalar case).
+/// Objective-specific results live in dedicated impl blocks:
+///
+/// - `O = f64`: [`best`](Self::best) — the best individual ever seen.
+/// - `O = Vec<f64>`: [`front`](Self::front) — the final Pareto front.
 #[derive(Clone, Debug)]
-pub struct RunResult<G: Genome> {
-    generation: Generation<G>,
-    best: Individual<G>,
+pub struct RunResult<G: Genome, O = f64> {
+    generation: Generation<G, O>,
+    best: Option<Individual<G, O>>,
+    front: Vec<Individual<G, O>>,
     generations_run: usize,
     evaluations: usize,
     elapsed: Duration,
 }
 
-impl<G: Genome> RunResult<G> {
-    /// Crate-internal constructor (used by the island model).
+impl<G: Genome, O> RunResult<G, O> {
+    /// Crate-internal constructor for engines that report a best individual
+    /// (scalar evolution, island model, steady state). The front is always
+    /// empty for these engines.
     pub(crate) fn new(
-        generation: Generation<G>,
-        best: Individual<G>,
+        generation: Generation<G, O>,
+        best: Option<Individual<G, O>>,
         generations_run: usize,
         evaluations: usize,
         elapsed: Duration,
@@ -327,6 +402,27 @@ impl<G: Genome> RunResult<G> {
         Self {
             generation,
             best,
+            front: Vec::new(),
+            generations_run,
+            evaluations,
+            elapsed,
+        }
+    }
+
+    /// Crate-internal constructor for front-reporting engines
+    /// (multi-objective evolution): no best individual, the front carries
+    /// the run's result.
+    pub(crate) fn with_front(
+        generation: Generation<G, O>,
+        front: Vec<Individual<G, O>>,
+        generations_run: usize,
+        evaluations: usize,
+        elapsed: Duration,
+    ) -> Self {
+        Self {
+            generation,
+            best: None,
+            front,
             generations_run,
             evaluations,
             elapsed,
@@ -335,26 +431,14 @@ impl<G: Genome> RunResult<G> {
 
     /// The last generation produced.
     #[must_use]
-    pub const fn generation(&self) -> &Generation<G> {
+    pub const fn generation(&self) -> &Generation<G, O> {
         &self.generation
     }
 
     /// Consume the result, returning the last generation.
     #[must_use]
-    pub fn into_generation(self) -> Generation<G> {
+    pub fn into_generation(self) -> Generation<G, O> {
         self.generation
-    }
-
-    /// The best individual found across the whole run.
-    #[must_use]
-    pub const fn best(&self) -> &Individual<G> {
-        &self.best
-    }
-
-    /// Consume the result, returning the best individual.
-    #[must_use]
-    pub fn into_best(self) -> Individual<G> {
-        self.best
     }
 
     /// Number of generations produced (including the starting population).
@@ -363,7 +447,7 @@ impl<G: Genome> RunResult<G> {
         self.generations_run
     }
 
-    /// Fitness evaluations the run spent (offspring only — see
+    /// Objective evaluations the run spent (offspring only — see
     /// [`Generation::evaluations`]).
     #[must_use]
     pub const fn evaluations(&self) -> usize {
@@ -374,6 +458,46 @@ impl<G: Genome> RunResult<G> {
     #[must_use]
     pub const fn elapsed(&self) -> Duration {
         self.elapsed
+    }
+}
+
+impl<G: Genome> RunResult<G, f64> {
+    /// The best individual found across the whole run.
+    ///
+    /// # Panics
+    ///
+    /// Never panics in practice: scalar engines set `best` from the
+    /// best-ever tracking.
+    #[must_use]
+    pub fn best(&self) -> &Individual<G, f64> {
+        self.best
+            .as_ref()
+            .expect("best is set by the scalar engines")
+    }
+
+    /// Consume the result, returning the best individual.
+    ///
+    /// # Panics
+    ///
+    /// Never panics in practice: scalar engines set `best` from the
+    /// best-ever tracking.
+    #[must_use]
+    pub fn into_best(self) -> Individual<G, f64> {
+        self.best.expect("best is set by the scalar engines")
+    }
+}
+
+impl<G: Genome> RunResult<G, Vec<f64>> {
+    /// The final Pareto front: the non-dominated individuals found.
+    #[must_use]
+    pub fn front(&self) -> &[Individual<G, Vec<f64>>] {
+        &self.front
+    }
+
+    /// Consume the result, returning the final Pareto front.
+    #[must_use]
+    pub fn into_front(self) -> Vec<Individual<G, Vec<f64>>> {
+        self.front
     }
 }
 
@@ -775,14 +899,14 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
             .as_ref()
             .is_some_and(|pred| population.iter().any(|ind| pred(ind.genome())));
 
-        let generation = Generation {
-            index: self.index,
+        let generation = Generation::new(
+            self.index,
             population,
-            best_ever,
+            Some(best_ever),
             stagnation,
-            evaluations: self.evaluations,
+            self.evaluations,
             has_solution,
-        };
+        );
         self.index += 1;
 
         if self.conditions.iter().any(|c| c.stop(&generation)) {
@@ -849,13 +973,13 @@ where
         let best = self
             .best_ever
             .expect("best_ever set with the first generation");
-        RunResult {
-            generations_run: self.index,
-            evaluations: self.evaluations,
-            best,
-            elapsed: started.elapsed(),
+        RunResult::new(
             generation,
-        }
+            Some(best),
+            self.index,
+            self.evaluations,
+            started.elapsed(),
+        )
     }
 }
 
@@ -919,13 +1043,13 @@ where
         let best = self
             .best_ever
             .expect("best_ever set with the first generation");
-        RunResult {
-            generations_run: self.index,
-            evaluations: self.evaluations,
-            best,
-            elapsed: started.elapsed(),
+        RunResult::new(
             generation,
-        }
+            Some(best),
+            self.index,
+            self.evaluations,
+            started.elapsed(),
+        )
     }
 }
 
