@@ -1254,6 +1254,7 @@ where
     }
 }
 
+#[cfg(not(feature = "rayon"))]
 impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O>
 where
     F: Fn(&G) -> O,
@@ -1313,9 +1314,90 @@ where
     }
 }
 
+#[cfg(not(feature = "rayon"))]
 impl<G: Genome, F, R: Rng, O: Objective> Iterator for Evolver<G, F, R, O>
 where
     F: Fn(&G) -> O,
+{
+    type Item = Generation<G, O>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.finished {
+            return None;
+        }
+        Some(self.make_generation())
+    }
+}
+
+#[cfg(feature = "rayon")]
+impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O>
+where
+    F: Fn(&G) -> O + Sync,
+    O: Send,
+{
+    /// Produce the next generation, evaluating offspring genomes in
+    /// parallel with rayon.
+    pub(crate) fn make_generation(&mut self) -> Generation<G, O> {
+        if self.index == 0 {
+            let population = self.population.clone();
+            return self.finish_generation(population);
+        }
+        let (elites, genomes) = self.breed_genomes();
+        self.evaluations += genomes.len();
+        let evaluated: Vec<Individual<G, O>> = {
+            use rayon::prelude::*;
+            genomes
+                .into_par_iter()
+                .map(|g| Individual::evaluate(g, &self.objective))
+                .collect()
+        };
+        let size = self.population.len();
+        let population = O::survive(
+            &self.population,
+            elites,
+            evaluated,
+            size,
+            self.pareto_elitism,
+            &mut self.rng,
+        );
+        // Keep the next population as the breeding stock; the clone is the
+        // cost of handing this generation to the caller.
+        self.population = population.clone();
+        self.finish_generation(population)
+    }
+
+    /// Run the genetic algorithm to completion and return the result.
+    ///
+    /// Iterates until a condition fires, evaluating each generation's
+    /// offspring in parallel (requires the `rayon` feature and a `Sync`
+    /// objective function).
+    ///
+    /// # Panics
+    ///
+    /// Never panics on its own, but loops forever if no termination
+    /// condition was configured.
+    pub fn run(mut self) -> RunResult<G, O> {
+        let started = self.started;
+        let mut last: Option<Generation<G, O>> = None;
+        while !self.finished {
+            last = Some(self.make_generation());
+        }
+        let generation = last.expect("an evolver always yields its initial generation");
+        O::finish_run(
+            generation,
+            self.best_ever,
+            self.index,
+            self.evaluations,
+            started.elapsed(),
+        )
+    }
+}
+
+#[cfg(feature = "rayon")]
+impl<G: Genome, F, R: Rng, O: Objective> Iterator for Evolver<G, F, R, O>
+where
+    F: Fn(&G) -> O + Sync,
+    O: Send,
 {
     type Item = Generation<G, O>;
 
@@ -1611,5 +1693,20 @@ mod tests {
         for generation in result.generation().population() {
             assert!(!generation.genome().genes()[0]);
         }
+    }
+
+    #[cfg(feature = "rayon")]
+    #[test]
+    fn rayon_iterator_produces_generations() {
+        let rng = StdRng::seed_from_u64(77);
+        let fitness = |g: &Bits| g.count_ones() as f64;
+        let mut ev = Evolver::random(32, |rng| Bits::random(20, rng), fitness, rng)
+            .cross(SinglePoint)
+            .mutate(BitFlip)
+            .elitism(1)
+            .max_generations(10);
+        // Exercises the rayon-gated Iterator impl (F: Sync).
+        let count = ev.by_ref().count();
+        assert_eq!(count, 10);
     }
 }

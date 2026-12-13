@@ -157,6 +157,30 @@ impl<G: Genome, O> Population<G, O> {
         Self::new(individuals)
     }
 
+    /// Batch-evaluate genomes in parallel (requires the `rayon` feature).
+    ///
+    /// Use this for expensive objective functions on the *starting*
+    /// population. The `rayon` feature additionally makes the evolver's
+    /// per-generation offspring evaluation parallel.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `genomes` is empty.
+    #[cfg(feature = "rayon")]
+    pub fn evaluate_par<F>(genomes: Vec<G>, f: &F) -> Self
+    where
+        F: Fn(&G) -> O + Sync,
+        O: Send,
+    {
+        use rayon::prelude::*;
+
+        let individuals = genomes
+            .into_par_iter()
+            .map(|g| Individual::evaluate(g, f))
+            .collect();
+        Self::new(individuals)
+    }
+
     /// The individuals, in insertion order.
     #[must_use]
     pub fn individuals(&self) -> &[Individual<G, O>] {
@@ -392,6 +416,17 @@ mod tests {
         ];
         let pop = Population::evaluate(genomes, &onemax);
         assert_eq!(pop.best_fitness(), 2.0);
+    }
+
+    #[cfg(feature = "rayon")]
+    #[test]
+    fn evaluate_par_matches_serial() {
+        let genomes: Vec<Bits> = (0..64)
+            .map(|i| Bits::random(32, &mut StdRng::seed_from_u64(i)))
+            .collect();
+        let par = Population::evaluate_par(genomes.clone(), &onemax);
+        let serial = Population::evaluate(genomes, &onemax);
+        assert_eq!(par.individuals(), serial.individuals());
     }
 
     #[test]

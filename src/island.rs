@@ -714,6 +714,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
     }
 }
 
+#[cfg(not(feature = "rayon"))]
 impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R>
 where
     F: Fn(&G) -> f64,
@@ -764,9 +765,75 @@ where
     }
 }
 
+#[cfg(not(feature = "rayon"))]
 impl<G: Genome, F, R: Rng + SeedableRng> Iterator for Islands<G, F, R>
 where
     F: Fn(&G) -> f64,
+{
+    type Item = Generation<G>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.finished {
+            return None;
+        }
+        Some(self.step())
+    }
+}
+
+#[cfg(feature = "rayon")]
+impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R>
+where
+    F: Fn(&G) -> f64 + Send + Sync,
+    R: Send,
+{
+    /// Advance every island by one generation **in parallel** (rayon),
+    /// migrating when due, and return the merged generation.
+    fn step(&mut self) -> Generation<G> {
+        if self.index > 0 {
+            use rayon::prelude::*;
+            self.evolvers.par_iter_mut().for_each(|ev| {
+                ev.make_generation();
+            });
+            if self.index % self.migration_period == 0 {
+                self.migrate();
+            }
+        }
+        self.merged_generation()
+    }
+
+    /// Run the island model to completion and return the result, stepping
+    /// the islands in parallel (requires the `rayon` feature).
+    ///
+    /// # Panics
+    ///
+    /// Never panics on its own, but loops forever if no termination
+    /// condition was configured.
+    pub fn run(mut self) -> RunResult<G> {
+        let started = self.started;
+        let mut last: Option<Generation<G>> = None;
+        while !self.finished {
+            last = Some(self.step());
+        }
+        let generation = last.expect("islands always yield their initial generation");
+        let best = self
+            .best_ever
+            .expect("best_ever set with the first generation");
+        let evaluations: usize = self.evolvers.iter().map(Evolver::evaluations).sum();
+        RunResult::new(
+            generation,
+            Some(best),
+            self.index,
+            evaluations,
+            started.elapsed(),
+        )
+    }
+}
+
+#[cfg(feature = "rayon")]
+impl<G: Genome, F, R: Rng + SeedableRng> Iterator for Islands<G, F, R>
+where
+    F: Fn(&G) -> f64 + Send + Sync,
+    R: Send,
 {
     type Item = Generation<G>;
 
