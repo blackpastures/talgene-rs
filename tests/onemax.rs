@@ -23,7 +23,7 @@ fn onemax_converges_to_the_optimum() {
     .max_generations(300)
     .run();
 
-    assert_eq!(result.best().fitness(), 24.0);
+    assert_eq!(*result.best().objective(), 24.0);
     assert_eq!(result.generations_run(), 300);
     // The best individual really is the all-ones genome.
     assert!(result.best().genome().genes().iter().all(|&b| b));
@@ -66,8 +66,8 @@ fn elitism_keeps_the_best_ever_visible() {
     let mut best_ever = f64::NEG_INFINITY;
     for generation in evolver {
         // With elitism, the running best can only improve.
-        assert!(generation.best_ever().fitness() >= best_ever);
-        best_ever = generation.best_ever().fitness();
+        assert!(*generation.best_ever().objective() >= best_ever);
+        best_ever = *generation.best_ever().objective();
         assert!(generation.best_fitness() <= best_ever);
     }
     assert!(best_ever >= 10.0, "12-bit OneMax should get near-optimal");
@@ -91,7 +91,7 @@ fn minimize_adapter_solves_the_sphere_function() {
     .max_generations(500)
     .run();
 
-    let final_cost = -result.best().fitness();
+    let final_cost = -*result.best().objective();
     assert!(
         final_cost < 1.0,
         "sphere cost should approach 0, got {final_cost}"

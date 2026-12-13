@@ -31,7 +31,7 @@
 //!     .max_generations(300)
 //!     .run();
 //!
-//! assert!(result.best().fitness() > 15.0);
+//! assert!(*result.best().objective() > 15.0);
 //! ```
 
 use rand::Rng;
@@ -500,7 +500,7 @@ where
                 // (NaN-safe, deterministic) rather than `sort_by_key`.
                 // Sort ascending (least-fit first); `Best` reverses to
                 // greatest-fit first.
-                let fitness_of = |i: &usize| self.population.individuals()[*i].fitness();
+                let fitness_of = |i: &usize| *self.population.individuals()[*i].objective();
                 ranked.sort_unstable_by(|a, b| fitness_of(a).total_cmp(&fitness_of(b)));
                 if self.replacement == Replacement::Best {
                     ranked.reverse();
@@ -527,7 +527,9 @@ where
         // Bookkeeping: best-ever, stagnation, solution flag, termination.
         let best = self.population.fittest().clone();
         let (best_ever, stagnation) = match &self.best_ever {
-            Some(prev) if best.fitness() <= prev.fitness() => (prev.clone(), self.stagnation + 1),
+            Some(prev) if *best.objective() <= *prev.objective() => {
+                (prev.clone(), self.stagnation + 1)
+            }
             _ => (best.clone(), 0),
         };
         self.best_ever = Some(best_ever.clone());
@@ -715,9 +717,9 @@ mod tests {
     fn converges_on_one_max() {
         let result = evolver(400).run();
         assert!(
-            result.best().fitness() >= 18.0,
+            *result.best().objective() >= 18.0,
             "steady-state GA should solve 20-bit OneMax, best = {}",
-            result.best().fitness()
+            *result.best().objective()
         );
     }
 
@@ -820,7 +822,7 @@ mod tests {
     fn is_seeded() {
         let a = evolver(30).run();
         let b = evolver(30).run();
-        assert_eq!(a.best().fitness(), b.best().fitness());
+        assert_eq!(*a.best().objective(), *b.best().objective());
         assert_eq!(
             a.best().genome().genes(),
             b.best().genome().genes(),
@@ -875,7 +877,7 @@ mod tests {
         let mut prev = 0.0;
         for _ in 0..50 {
             let g = e.step();
-            let best = g.best_ever().fitness();
+            let best = *g.best_ever().objective();
             assert!(best >= prev, "best_ever must be monotone");
             prev = best;
         }

@@ -68,17 +68,6 @@ impl<G: Genome, O> Individual<G, O> {
     }
 }
 
-impl<G: Genome> Individual<G, f64> {
-    /// The cached scalar fitness (higher is better).
-    ///
-    /// Scalar-only sugar over [`objective`](Self::objective) for the default
-    /// `O = f64` case.
-    #[must_use]
-    pub fn fitness(&self) -> f64 {
-        self.objective
-    }
-}
-
 impl<G: Genome> PartialEq for Individual<G, f64> {
     fn eq(&self, other: &Self) -> bool {
         self.objective == other.objective
@@ -291,7 +280,7 @@ impl<G: Genome> Population<G, f64> {
     /// Panics if the population is empty.
     #[must_use]
     pub fn best_fitness(&self) -> f64 {
-        self.fittest().fitness()
+        *self.fittest().objective()
     }
 
     /// The mean fitness of the population.
@@ -302,7 +291,7 @@ impl<G: Genome> Population<G, f64> {
     #[must_use]
     #[allow(clippy::cast_precision_loss)] // population sizes are far below 2^53
     pub fn mean_fitness(&self) -> f64 {
-        let sum: f64 = self.individuals.iter().map(Individual::fitness).sum();
+        let sum: f64 = self.individuals.iter().map(|i| *i.objective()).sum();
         sum / self.individuals.len() as f64
     }
 
@@ -374,8 +363,8 @@ mod tests {
         let pop = sample_pop();
         assert_eq!(pop.len(), 3);
         assert!(!pop.is_empty());
-        assert_eq!(pop.fittest().fitness(), 3.0);
-        assert_eq!(pop.worst().fitness(), 0.0);
+        assert_eq!(*pop.fittest().objective(), 3.0);
+        assert_eq!(*pop.worst().objective(), 0.0);
         assert_eq!(pop.best_fitness(), 3.0);
         assert!((pop.mean_fitness() - 5.0 / 3.0).abs() < 1e-12);
     }
@@ -387,7 +376,7 @@ mod tests {
         assert!(b > a);
         let mut v = [a, b];
         v.sort();
-        assert_eq!(v[1].fitness(), 2.0);
+        assert_eq!(*v[1].objective(), 2.0);
     }
 
     #[test]
@@ -402,7 +391,7 @@ mod tests {
         let pop = sample_pop();
         let sorted = pop.sorted_fittest_first();
         assert_eq!(
-            sorted.iter().map(|i| i.fitness()).collect::<Vec<_>>(),
+            sorted.iter().map(|i| *i.objective()).collect::<Vec<_>>(),
             vec![3.0, 2.0, 0.0]
         );
     }
@@ -416,7 +405,7 @@ mod tests {
         let pb = Population::random(20, init, &onemax, &mut b);
         assert_eq!(pa.len(), 20);
         assert_eq!(pa.individuals(), pb.individuals());
-        assert!(pa.individuals().iter().all(|i| i.fitness() >= 0.0));
+        assert!(pa.individuals().iter().all(|i| *i.objective() >= 0.0));
     }
 
     #[test]

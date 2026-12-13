@@ -25,7 +25,7 @@
 //!     .max_generations(150)
 //!     .run();
 //!
-//! assert!(result.best().fitness() >= 12.0);
+//! assert!(*result.best().objective() >= 12.0);
 //! ```
 //!
 //! # Migration semantics
@@ -660,7 +660,9 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
 
         let best = population.fittest().clone();
         let (best_ever, stagnation) = match &self.best_ever {
-            Some(prev) if best.fitness() <= prev.fitness() => (prev.clone(), self.stagnation + 1),
+            Some(prev) if *best.objective() <= *prev.objective() => {
+                (prev.clone(), self.stagnation + 1)
+            }
             _ => (best.clone(), 0),
         };
         self.best_ever = Some(best_ever.clone());
@@ -895,9 +897,9 @@ mod tests {
 
         // Island 0 receives island 2's best, island 1 island 0's, island 2
         // island 1's (ring).
-        assert!(pops[0].individuals().iter().any(|i| i.fitness() == 3.0));
-        assert!(pops[1].individuals().iter().any(|i| i.fitness() == 1.0));
-        assert!(pops[2].individuals().iter().any(|i| i.fitness() == 2.0));
+        assert!(pops[0].individuals().iter().any(|i| *i.objective() == 3.0));
+        assert!(pops[1].individuals().iter().any(|i| *i.objective() == 1.0));
+        assert!(pops[2].individuals().iter().any(|i| *i.objective() == 2.0));
         // Nothing was lost: every island kept its size.
         assert_eq!(pops.iter().map(Population::len).sum::<usize>(), 5);
     }
@@ -915,7 +917,7 @@ mod tests {
 
         let mut after: Vec<f64> = pops
             .iter()
-            .flat_map(|p| p.individuals().iter().map(Individual::fitness))
+            .flat_map(|p| p.individuals().iter().map(|i| *i.objective()))
             .collect();
         after.sort_by(f64::total_cmp);
         assert_eq!(after, vec![10.0, 20.0, 30.0]);
@@ -931,7 +933,7 @@ mod tests {
             .flat_map(|p| {
                 p.individuals()
                     .iter()
-                    .map(|i| (i.fitness(), i.genome().clone()))
+                    .map(|i| (*i.objective(), i.genome().clone()))
                     .collect::<Vec<_>>()
             })
             .collect();
@@ -949,7 +951,7 @@ mod tests {
             .flat_map(|p| {
                 p.individuals()
                     .iter()
-                    .map(|i| (i.fitness(), i.genome().clone()))
+                    .map(|i| (*i.objective(), i.genome().clone()))
                     .collect::<Vec<_>>()
             })
             .collect();
@@ -971,8 +973,8 @@ mod tests {
         // Ties resolve to the first occurrence, matching `worst()`.
         assert_eq!(p.worst_index(), 1);
         assert_eq!(
-            p.individuals()[p.worst_index()].fitness(),
-            p.worst().fitness()
+            *p.individuals()[p.worst_index()].objective(),
+            *p.worst().objective()
         );
     }
 
@@ -990,7 +992,7 @@ mod tests {
             let mut fitnesses: Vec<f64> = island
                 .individuals()
                 .iter()
-                .map(Individual::fitness)
+                .map(|i| *i.objective())
                 .collect();
             fitnesses.sort_by(f64::total_cmp);
             assert_eq!(fitnesses, vec![2.0, 3.0]);
@@ -1008,7 +1010,10 @@ mod tests {
         let donors = bests(&pops);
         Hypercube::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
 
-        let got: Vec<f64> = pops.iter().map(|p| p.individuals()[0].fitness()).collect();
+        let got: Vec<f64> = pops
+            .iter()
+            .map(|p| *p.individuals()[0].objective())
+            .collect();
         assert_eq!(got, vec![30.0, 40.0, 40.0, 30.0]);
     }
 
@@ -1021,9 +1026,9 @@ mod tests {
 
         // 3 islands: ring fallback — island i receives island i-1's best
         // (positions are random, membership is not).
-        assert!(pops[0].individuals().iter().any(|i| i.fitness() == 3.0));
-        assert!(pops[1].individuals().iter().any(|i| i.fitness() == 1.0));
-        assert!(pops[2].individuals().iter().any(|i| i.fitness() == 2.0));
+        assert!(pops[0].individuals().iter().any(|i| *i.objective() == 3.0));
+        assert!(pops[1].individuals().iter().any(|i| *i.objective() == 1.0));
+        assert!(pops[2].individuals().iter().any(|i| *i.objective() == 2.0));
     }
 
     #[test]
@@ -1036,7 +1041,7 @@ mod tests {
         // Each ordered pair is linked independently; whatever happened, an
         // island can only hold its own best or the other's.
         for p in &pops {
-            let f = p.individuals()[0].fitness();
+            let f = *p.individuals()[0].objective();
             assert!(f == 10.0 || f == 20.0, "unexpected fitness {f}");
         }
         assert_eq!(pops.iter().map(Population::len).sum::<usize>(), 2);
@@ -1047,7 +1052,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(24);
         let mut pops = vec![pop(&[1.0, 0.5]), pop(&[2.0, 0.1]), pop(&[3.0, 0.2])];
         let fitness = |p: &Population<Bits>| -> Vec<f64> {
-            let mut v: Vec<f64> = p.individuals().iter().map(Individual::fitness).collect();
+            let mut v: Vec<f64> = p.individuals().iter().map(|i| *i.objective()).collect();
             v.sort_by(f64::total_cmp);
             v
         };
@@ -1060,11 +1065,13 @@ mod tests {
         let untouched: Vec<usize> = (0..3).filter(|&i| fitness(&pops[i]) == before[i]).collect();
         assert_eq!(untouched.len(), 1, "exactly one hub: {untouched:?}");
         let hub = untouched[0];
-        let donor_fitness = donors[hub].fitness();
+        let donor_fitness = *donors[hub].objective();
         for (i, p) in pops.iter().enumerate() {
             if i != hub {
                 assert!(
-                    p.individuals().iter().any(|x| x.fitness() == donor_fitness),
+                    p.individuals()
+                        .iter()
+                        .any(|x| *x.objective() == donor_fitness),
                     "island {i} missed the hub's best"
                 );
             }
@@ -1086,11 +1093,11 @@ mod tests {
             assert_eq!(
                 a.individuals()
                     .iter()
-                    .map(Individual::fitness)
+                    .map(|i| *i.objective())
                     .collect::<Vec<_>>(),
                 b.individuals()
                     .iter()
-                    .map(Individual::fitness)
+                    .map(|i| *i.objective())
                     .collect::<Vec<_>>()
             );
         }
@@ -1123,9 +1130,9 @@ mod tests {
         meta.migrate(&donors, &mut islands, &mut rng);
 
         // Same effect as the bundled clockwise policy alone.
-        assert!(pops[0].individuals().iter().any(|i| i.fitness() == 3.0));
-        assert!(pops[1].individuals().iter().any(|i| i.fitness() == 1.0));
-        assert!(pops[2].individuals().iter().any(|i| i.fitness() == 2.0));
+        assert!(pops[0].individuals().iter().any(|i| *i.objective() == 3.0));
+        assert!(pops[1].individuals().iter().any(|i| *i.objective() == 1.0));
+        assert!(pops[2].individuals().iter().any(|i| *i.objective() == 2.0));
     }
 
     #[test]
@@ -1202,9 +1209,9 @@ mod tests {
 
         assert_eq!(result.generations_run(), 200);
         assert!(
-            result.best().fitness() >= 14.0,
+            *result.best().objective() >= 14.0,
             "expected near-optimal OneMax, got {}",
-            result.best().fitness()
+            *result.best().objective()
         );
     }
 
@@ -1231,7 +1238,7 @@ mod tests {
     #[test]
     fn islands_are_deterministic_from_a_seed() {
         let run = || {
-            Islands::new(
+            let best = Islands::new(
                 2,
                 16,
                 |rng| Bits::random(10, rng),
@@ -1246,8 +1253,8 @@ mod tests {
             .migration(RandomAssignment::new(0.5))
             .max_generations(50)
             .run()
-            .into_best()
-            .fitness()
+            .into_best();
+            *best.objective()
         };
         assert_eq!(run(), run());
     }
@@ -1271,7 +1278,7 @@ mod tests {
         .max_generations(1000);
 
         let result = islands.run();
-        assert!(result.best().fitness() >= 8.0);
+        assert!(*result.best().objective() >= 8.0);
         assert!(result.generations_run() < 1000);
     }
 
@@ -1295,7 +1302,7 @@ mod tests {
         .max_generations(1000);
 
         let result = islands.run();
-        assert!(result.best().fitness() >= 8.0);
+        assert!(*result.best().objective() >= 8.0);
         assert!(result.generations_run() < 1000);
         assert!(result.generation().has_solution());
     }

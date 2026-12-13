@@ -20,7 +20,7 @@ let result = Evolver::random(64, |rng| Bits::random(24, rng), fitness, StdRng::s
     .max_generations(300)
     .run();
 
-assert_eq!(result.best().fitness(), 24.0);
+assert_eq!(*result.best().objective(), 24.0);
 ```
 
 ## Features

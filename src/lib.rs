@@ -26,7 +26,7 @@
 //!     .max_generations(300)
 //!     .run();
 //!
-//! assert_eq!(result.best().fitness(), 24.0);
+//! assert_eq!(*result.best().objective(), 24.0);
 //! ```
 //!
 //! ## Core concepts
@@ -157,7 +157,7 @@ pub use crate::steady_state::SteadyStateEvolver;
 ///     .run();
 ///
 /// // Cost is non-negative, so the negated fitness is <= 0.
-/// assert!(result.best().fitness() <= 0.0);
+/// assert!(*result.best().objective() <= 0.0);
 /// ```
 // The returned closure type already carries `#[must_use]`.
 pub fn minimize<G, F>(f: F) -> impl Fn(&G) -> f64

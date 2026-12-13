@@ -38,7 +38,7 @@ fn individual_round_trip() {
     let json = serde_json::to_string(&individual).unwrap();
     let restored: Individual<Bits> = serde_json::from_str(&json).unwrap();
     assert_eq!(restored.genome(), individual.genome());
-    assert_eq!(restored.fitness(), individual.fitness());
+    assert_eq!(*restored.objective(), *individual.objective());
 }
 
 #[test]
@@ -52,9 +52,12 @@ fn population_round_trip() {
     assert_eq!(restored.len(), population.len());
     for (a, b) in restored.iter().zip(population.iter()) {
         assert_eq!(a.genome(), b.genome());
-        assert_eq!(a.fitness(), b.fitness());
+        assert_eq!(*a.objective(), *b.objective());
     }
-    assert_eq!(restored.fittest().fitness(), population.fittest().fitness());
+    assert_eq!(
+        *restored.fittest().objective(),
+        *population.fittest().objective()
+    );
 }
 
 #[test]
@@ -84,7 +87,7 @@ fn mid_run_save_and_resume() {
     assert_eq!(restored.len(), evolver.population().len());
     for (a, b) in restored.iter().zip(evolver.population().iter()) {
         assert_eq!(a.genome(), b.genome());
-        assert_eq!(a.fitness(), b.fitness());
+        assert_eq!(*a.objective(), *b.objective());
     }
 
     // Elitism guarantees the restored best individual survives every
@@ -93,5 +96,5 @@ fn mid_run_save_and_resume() {
         .elitism(2)
         .max_generations(200);
     let result = resumed.run();
-    assert!(result.best().fitness() >= best_before);
+    assert!(*result.best().objective() >= best_before);
 }

@@ -35,7 +35,7 @@ fn bench_onemax(c: &mut Criterion, name: &str, bits: usize, population: usize, g
             .elitism(2)
             .max_generations(generations)
             .run();
-            black_box(result.best().fitness())
+            black_box(*result.best().objective())
         });
     });
 }
@@ -61,7 +61,7 @@ where
             .elitism(2)
             .max_generations(100)
             .run();
-            black_box(result.best().fitness())
+            black_box(*result.best().objective())
         });
     });
 }
@@ -89,7 +89,7 @@ fn bench_islands(c: &mut Criterion) {
             .migration_period(5)
             .max_generations(60)
             .run();
-            black_box(result.best().fitness())
+            black_box(*result.best().objective())
         });
     });
 }

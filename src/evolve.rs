@@ -762,7 +762,9 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
         let best = population.fittest().clone();
 
         let (best_ever, stagnation) = match &self.best_ever {
-            Some(prev) if best.fitness() <= prev.fitness() => (prev.clone(), self.stagnation + 1),
+            Some(prev) if *best.objective() <= *prev.objective() => {
+                (prev.clone(), self.stagnation + 1)
+            }
             _ => (best.clone(), 0),
         };
         self.best_ever = Some(best_ever.clone());
@@ -1023,9 +1025,9 @@ mod tests {
     fn onemax_converges_to_optimum() {
         let result = evolver(300).run();
         assert!(
-            result.best().fitness() >= 19.0,
+            *result.best().objective() >= 19.0,
             "OneMax over 20 bits must nearly converge within 300 generations, got {}",
-            result.best().fitness()
+            *result.best().objective()
         );
         assert!(result.generations_run() >= 2);
     }
@@ -1082,10 +1084,10 @@ mod tests {
     #[test]
     fn run_result_reports_best_and_timing() {
         let result = evolver(50).run();
-        assert!(result.best().fitness() >= 15.0);
+        assert!(*result.best().objective() >= 15.0);
         assert!(result.elapsed() < Duration::from_secs(10));
         assert_eq!(result.generations_run(), 50);
-        assert!(result.generation().best_fitness() <= result.best().fitness());
+        assert!(result.generation().best_fitness() <= *result.best().objective());
     }
 
     #[test]
@@ -1201,9 +1203,9 @@ mod tests {
             "repaired best must have bit 0 cleared"
         );
         assert!(
-            result.best().fitness() <= 7.0,
+            *result.best().objective() <= 7.0,
             "no penalised genome may win, got {}",
-            result.best().fitness()
+            *result.best().objective()
         );
     }
 
@@ -1222,7 +1224,7 @@ mod tests {
             .repair(clear_bit0)
             .max_generations(50)
             .run();
-        assert!(result.best().fitness() <= 7.0);
+        assert!(*result.best().objective() <= 7.0);
         for generation in result.generation().population() {
             assert!(!generation.genome().genes()[0]);
         }

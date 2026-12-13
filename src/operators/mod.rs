@@ -343,7 +343,7 @@ mod tests {
         assert_eq!(sel.len(), 2);
         assert!(!sel.is_empty());
         for _ in 0..20 {
-            let f = sel.select(&pop, &mut rng).fitness();
+            let f = *sel.select(&pop, &mut rng).objective();
             assert!(f == 1.0 || f == 2.0);
         }
     }
@@ -366,8 +366,8 @@ mod tests {
         let y = mk();
         for _ in 0..20 {
             assert_eq!(
-                x.select(&pop, &mut a).fitness(),
-                y.select(&pop, &mut b).fitness()
+                *x.select(&pop, &mut a).objective(),
+                *y.select(&pop, &mut b).objective()
             );
         }
     }

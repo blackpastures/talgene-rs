@@ -61,7 +61,7 @@ fn bench_selection(c: &mut Criterion) {
                 let mut sum = 0.0f64;
                 for _ in 0..OPS {
                     let chosen = selector.select(black_box(&population), &mut rng);
-                    sum += chosen.fitness();
+                    sum += *chosen.objective();
                 }
                 black_box(sum)
             });

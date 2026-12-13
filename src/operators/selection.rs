@@ -11,7 +11,7 @@
 //! let pop = Population::random(10, |rng| Bits::random(8, rng), &|g: &Bits| g.count_ones() as f64, &mut rng);
 //!
 //! let picked = Tournament::new(2).select(&pop, &mut rng);
-//! assert!(picked.fitness() >= 0.0);
+//! assert!(*picked.objective() >= 0.0);
 //! ```
 //!
 //! # Semantics
@@ -99,7 +99,7 @@ impl<G: Genome, R: Rng> Selector<G, R> for Tournament {
         let mut best_idx = 0;
         let mut best_fitness = f64::NEG_INFINITY;
         for idx in rand::seq::index::sample(rng, len, k) {
-            let fitness = individuals[idx].fitness();
+            let fitness = *individuals[idx].objective();
             if fitness > best_fitness {
                 best_fitness = fitness;
                 best_idx = idx;
@@ -122,10 +122,10 @@ impl<G: Genome, R: Rng> Selector<G, R> for Roulette {
         let individuals = population.individuals();
         let min = individuals
             .iter()
-            .map(super::super::individual::Individual::fitness)
+            .map(|i| *i.objective())
             .fold(f64::INFINITY, f64::min);
         let shift = if min < 0.0 { -min } else { 0.0 };
-        let weights: Vec<f64> = individuals.iter().map(|i| i.fitness() + shift).collect();
+        let weights: Vec<f64> = individuals.iter().map(|i| *i.objective() + shift).collect();
         let idx = weighted_index(&weights, rng);
         &individuals[idx]
     }
@@ -251,7 +251,7 @@ impl<G: Genome, R: Rng> Selector<G, R> for StochasticUniversal {
         let n = individuals.len();
         let min = individuals
             .iter()
-            .map(super::super::individual::Individual::fitness)
+            .map(|i| *i.objective())
             .fold(f64::INFINITY, f64::min);
         let shift = if min < 0.0 { -min } else { 0.0 };
 
@@ -259,7 +259,7 @@ impl<G: Genome, R: Rng> Selector<G, R> for StochasticUniversal {
         // weights shifted positive.
         let mut ascending: Vec<&Individual<G>> = individuals.iter().collect();
         ascending.sort_unstable();
-        let weights: Vec<f64> = ascending.iter().map(|i| i.fitness() + shift).collect();
+        let weights: Vec<f64> = ascending.iter().map(|i| *i.objective() + shift).collect();
         let total: f64 = weights.iter().sum();
         // Uniform fallback when the wheel has no positive total (zero,
         // negative or NaN weights must not wedge the GA loop).
@@ -319,10 +319,10 @@ impl Boltzmann {
 impl<G: Genome, R: Rng> Selector<G, R> for Boltzmann {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let sorted = population.sorted_fittest_first();
-        let f_max = sorted[0].fitness();
+        let f_max = *sorted[0].objective();
         let weights: Vec<f64> = sorted
             .iter()
-            .map(|i| ((i.fitness() - f_max) / self.temperature).exp())
+            .map(|i| ((*i.objective() - f_max) / self.temperature).exp())
             .collect();
         let idx = weighted_index(&weights, rng);
         sorted[idx]
@@ -465,7 +465,7 @@ impl<G: Seq<Gene = f64>, R: Rng> Selector<G, R> for Neighborhood {
         let mut best_idx = seed;
         let mut best_fitness = f64::NEG_INFINITY;
         for &(_, i) in &dists[..k] {
-            let fitness = individuals[i].fitness();
+            let fitness = *individuals[i].objective();
             if fitness > best_fitness {
                 best_fitness = fitness;
                 best_idx = i;
@@ -540,7 +540,7 @@ mod tests {
         // size 3 = whole population ⇒ always the fittest
         let sel = Tournament::new(3);
         for _ in 0..10 {
-            assert_eq!(sel.select(&pop, &mut rng).fitness(), 9.0);
+            assert_eq!(*sel.select(&pop, &mut rng).objective(), 9.0);
         }
     }
 
@@ -550,7 +550,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(2);
         for _ in 0..50 {
             let picked = Random.select(&pop, &mut rng);
-            assert!((1.0..=3.0).contains(&picked.fitness()));
+            assert!((1.0..=3.0).contains(picked.objective()));
         }
     }
 
@@ -570,7 +570,7 @@ mod tests {
         for sel in &selectors {
             for _ in 0..20 {
                 let picked = sel.select(&pop, &mut rng);
-                assert!(picked.fitness() >= 1.0 && picked.fitness() <= 4.0);
+                assert!(*picked.objective() >= 1.0 && *picked.objective() <= 4.0);
             }
         }
     }
@@ -581,7 +581,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(4);
         let sel = Truncation::new(2);
         for _ in 0..30 {
-            let f = sel.select(&pop, &mut rng).fitness();
+            let f = *sel.select(&pop, &mut rng).objective();
             assert!(
                 f == 10.0 || f == 3.0,
                 "truncation picked {f}, expected top-2"
@@ -595,7 +595,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(5);
         let mut hits = [0usize; 3];
         for _ in 0..300 {
-            let f = Roulette.select(&pop, &mut rng).fitness();
+            let f = *Roulette.select(&pop, &mut rng).objective();
             let idx = if f == -5.0 {
                 0
             } else if f == 1.0 {
@@ -617,7 +617,7 @@ mod tests {
         let pop = pop_with_fitness(&[0.0, 0.0, 0.0]);
         let mut rng = StdRng::seed_from_u64(6);
         for _ in 0..20 {
-            let f = Roulette.select(&pop, &mut rng).fitness();
+            let f = *Roulette.select(&pop, &mut rng).objective();
             assert_eq!(f, 0.0);
         }
     }
@@ -643,7 +643,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(8);
         let cold = Boltzmann::new(0.01);
         for _ in 0..20 {
-            assert_eq!(cold.select(&pop, &mut rng).fitness(), 3.0);
+            assert_eq!(*cold.select(&pop, &mut rng).objective(), 3.0);
         }
     }
 
@@ -667,7 +667,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(10);
         let sel = StochasticUniversal;
         for _ in 0..30 {
-            let f = sel.select(&pop, &mut rng).fitness();
+            let f = *sel.select(&pop, &mut rng).objective();
             assert!((1.0..=4.0).contains(&f));
         }
     }
@@ -699,7 +699,7 @@ mod tests {
         let sel = ExponentialRank::new(0.5);
         let mut hits = [0usize; 3];
         for _ in 0..300 {
-            let f = sel.select(&pop, &mut rng).fitness();
+            let f = *sel.select(&pop, &mut rng).objective();
             let idx = if f == 1.0 {
                 0
             } else if f == 2.0 {
@@ -726,8 +726,8 @@ mod tests {
         let mut b = StdRng::seed_from_u64(12);
         for _ in 0..20 {
             assert_eq!(
-                sel.select(&pop, &mut a).fitness(),
-                sel.select(&pop, &mut b).fitness()
+                *sel.select(&pop, &mut a).objective(),
+                *sel.select(&pop, &mut b).objective()
             );
         }
     }
@@ -764,7 +764,7 @@ mod tests {
         let sel = Neighborhood::new(5);
         let mut rng = StdRng::seed_from_u64(13);
         for _ in 0..50 {
-            assert_eq!(sel.select(&pop, &mut rng).fitness(), 9.0);
+            assert_eq!(*sel.select(&pop, &mut rng).objective(), 9.0);
         }
     }
 
@@ -783,8 +783,8 @@ mod tests {
         let mut b = StdRng::seed_from_u64(14);
         for _ in 0..20 {
             assert_eq!(
-                sel.select(&pop, &mut a).fitness(),
-                sel.select(&pop, &mut b).fitness()
+                *sel.select(&pop, &mut a).objective(),
+                *sel.select(&pop, &mut b).objective()
             );
         }
     }
@@ -797,7 +797,7 @@ mod tests {
         let sel = Neighborhood::new(1);
         let mut rng = StdRng::seed_from_u64(15);
         for _ in 0..10 {
-            let f = sel.select(&pop, &mut rng).fitness();
+            let f = *sel.select(&pop, &mut rng).objective();
             assert!(f.is_finite());
         }
     }

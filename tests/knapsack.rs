@@ -153,9 +153,9 @@ fn permutation_encoding_runs_through_the_same_api() {
     .run();
 
     assert!(
-        result.best().fitness() >= 3.0,
+        *result.best().objective() >= 3.0,
         "should find several fixed points, got {}",
-        result.best().fitness()
+        *result.best().objective()
     );
     // The best genome is still a valid permutation.
     assert!(result.best().genome().is_valid());
