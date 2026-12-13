@@ -173,8 +173,8 @@ Several objectives? Two ways forward:
   (`Individual<G, Vec<f64>>`) and preserves the **Pareto front** of parents and
   offspring each generation instead of ranking by one number. Its builder,
   termination conditions and `Iterator` interface mirror `Evolver`'s; selection
-  uses a `VectorSelector` (`ParetoTournament`, `FrontSelector`) instead of a
-  `Selector`.
+  uses the unified `Selector` trait at `O = Vec<f64>` (`ParetoTournament`,
+  `FrontSelector`).
 
 ```rust
 use talgene::prelude::*;

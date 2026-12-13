@@ -42,9 +42,14 @@ use crate::individual::{Individual, Population};
 /// The RNG type `R` is a *trait parameter* (not a generic method), which
 /// keeps the trait object-safe: the evolver stores selectors as
 /// `Box<dyn Selector<G, R> + Send + Sync>`.
-pub trait Selector<G: Genome, R: Rng>: std::fmt::Debug {
+///
+/// The objective type `O` defaults to `f64` (the scalar case). The
+/// multi-objective built-ins [`ParetoTournament`](crate::multiobjective::ParetoTournament) and
+/// [`FrontSelector`](crate::multiobjective::FrontSelector) implement
+/// `Selector<G, R, Vec<f64>>`.
+pub trait Selector<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
     /// Select one individual from `population`.
-    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G>;
+    fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O>;
 }
 
 /// Uniform random selection — the evolver's default.

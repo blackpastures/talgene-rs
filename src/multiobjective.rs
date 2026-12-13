@@ -49,9 +49,9 @@
 //!
 //! # Selectors
 //!
-//! [`VectorSelector`] is the multi-objective counterpart of
-//! [`Selector`](crate::operators::Selector): it returns one parent ranked by
-//! dominance. [`ParetoTournament`] and [`FrontSelector`] are the built-ins.
+//! Selection uses the unified [`Selector`] trait
+//! at `O = Vec<f64>`: it returns one parent ranked by dominance.
+//! [`ParetoTournament`] and [`FrontSelector`] are the built-ins.
 //!
 //! # Reference parity notes
 //!
@@ -81,7 +81,7 @@
 //!   / `correction` / `parallel` / `adapt_probs` knobs are not reproduced;
 //!   talgene uses composable [`StopCondition`]s and the existing repair hook.
 //! - **Any selector.** The reference engine hard-requires a Pareto selector;
-//!   [`MultiObjectiveEvolver`] accepts any [`VectorSelector`] and defaults to
+//!   [`MultiObjectiveEvolver`] accepts any vector [`Selector`] and defaults to
 //!   [`ParetoTournament`] of size 2.
 
 use std::time::Instant;
@@ -93,7 +93,7 @@ use crate::evolve::{
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operators::{Crossover, Mutator};
+use crate::operators::{Crossover, Mutator, Selector};
 
 /// Whether `a` *dominates* `b` under the maximization convention: `a` is at
 /// least as good as `b` on **every** objective and strictly better on **at
@@ -195,22 +195,6 @@ fn pareto_front_of_pool<'a, G: Genome>(
     pareto_front_indices(&objectives)
 }
 
-/// Chooses one parent from a population with **vector** objectives.
-///
-/// The multi-objective counterpart of [`Selector`](crate::operators::Selector):
-/// individuals are ranked by Pareto dominance instead of a scalar fitness. The
-/// RNG is a trait parameter (keeping the trait object-safe), so
-/// [`MultiObjectiveEvolver`] stores selectors as
-/// `Box<dyn VectorSelector<G, R> + Send + Sync>`.
-pub trait VectorSelector<G: Genome, R: Rng>: std::fmt::Debug {
-    /// Select one parent individual from `population`.
-    fn select<'a>(
-        &self,
-        population: &'a Population<G, Vec<f64>>,
-        rng: &mut R,
-    ) -> &'a Individual<G, Vec<f64>>;
-}
-
 /// Pareto tournament selection: pick `size` random contenders, then a random
 /// one of those on the *contestants'* Pareto front.
 ///
@@ -241,7 +225,7 @@ impl ParetoTournament {
     }
 }
 
-impl<G: Genome, R: Rng> VectorSelector<G, R> for ParetoTournament {
+impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoTournament {
     fn select<'a>(
         &self,
         population: &'a Population<G, Vec<f64>>,
@@ -273,7 +257,7 @@ impl<G: Genome, R: Rng> VectorSelector<G, R> for ParetoTournament {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrontSelector;
 
-impl<G: Genome, R: Rng> VectorSelector<G, R> for FrontSelector {
+impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for FrontSelector {
     fn select<'a>(
         &self,
         population: &'a Population<G, Vec<f64>>,
@@ -297,7 +281,7 @@ impl<G: Genome, R: Rng> VectorSelector<G, R> for FrontSelector {
 /// then either iterate generations or call [`MultiObjectiveEvolver::run`].
 ///
 /// The API mirrors the scalar [`Evolver`](crate::evolve::Evolver); the
-/// differences are that selection uses a [`VectorSelector`], and the next
+/// differences are that selection uses a vector [`Selector`], and the next
 /// generation preserves the **Pareto front** of parents and offspring rather
 /// than the top-`n` by fitness.
 ///
@@ -315,7 +299,7 @@ pub struct MultiObjectiveEvolver<G: Genome, F, R: Rng> {
     population: Population<G, Vec<f64>>,
     objective: F,
     rng: R,
-    selector: Box<dyn VectorSelector<G, R> + Send + Sync>,
+    selector: Box<dyn Selector<G, R, Vec<f64>> + Send + Sync>,
     crossover: Option<Box<dyn Crossover<G, R> + Send + Sync>>,
     mutation: Option<Box<dyn Mutator<G, R> + Send + Sync>>,
     crossover_rate: f64,
@@ -361,7 +345,7 @@ impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R> {
     #[must_use]
     pub fn select<S>(mut self, selector: S) -> Self
     where
-        S: VectorSelector<G, R> + Send + Sync + 'static,
+        S: Selector<G, R, Vec<f64>> + Send + Sync + 'static,
     {
         self.selector = Box::new(selector);
         self

@@ -97,7 +97,7 @@ fn bench_islands(c: &mut Criterion) {
 /// Native multi-objective run: two conflicting objectives over a bitset.
 /// Every generation recomputes the Pareto front of parents + offspring
 /// (quadratic in the pool size), which dominates the cost here. Compared
-/// across the two built-in `VectorSelector`s.
+/// across the two built-in vector selectors.
 fn bench_multiobjective(c: &mut Criterion) {
     let objectives = |g: &Bits| vec![g.count_ones() as f64, (g.len() - g.count_ones()) as f64];
     c.bench_function("multiobjective_16bit_pop64_pareto_tournament", |b| {

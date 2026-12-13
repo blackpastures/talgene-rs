@@ -120,9 +120,7 @@ pub use crate::island::{
     Clockwise, FullyConnected, Hypercube, IslandView, Islands, MetaMigration, Migrator,
     RandomAssignment, RandomGraph, Star,
 };
-pub use crate::multiobjective::{
-    FrontSelector, MultiObjectiveEvolver, ParetoTournament, VectorSelector,
-};
+pub use crate::multiobjective::{FrontSelector, MultiObjectiveEvolver, ParetoTournament};
 pub use crate::operators::{
     Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
     HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint,
@@ -185,9 +183,7 @@ pub mod prelude {
         RandomAssignment, RandomGraph, Star,
     };
     pub use crate::minimize;
-    pub use crate::multiobjective::{
-        FrontSelector, MultiObjectiveEvolver, ParetoTournament, VectorSelector,
-    };
+    pub use crate::multiobjective::{FrontSelector, MultiObjectiveEvolver, ParetoTournament};
     pub use crate::operators::{
         Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
         HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint,
