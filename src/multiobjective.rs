@@ -1,0 +1,695 @@
+//! Native multi-objective evolution: Pareto dominance, front utilities,
+//! Pareto selectors, and the [`MultiObjectiveEvolver`] alias.
+//!
+//! Talgene represents several objectives with the *generalized*
+//! [`Individual`]/[`Population`] types: pass a vector objective type (here
+//! `Vec<f64>`) instead of the scalar default `f64`, and the same genomes,
+//! crossover and mutation operators keep working — they are fitness-agnostic.
+//! Ranking, on the other hand, is inherently different: instead of one scalar
+//! fitness there is **Pareto dominance**. This module provides the Pareto
+//! machinery and the [`MultiObjectiveEvolver`] alias, which specializes the
+//! [`Evolver`] engine to `O = Vec<f64>`: the engine
+//! internals dispatch on the objective type (selection by dominance, Pareto
+//! front survival) — there is no separate multi-objective engine.
+//!
+//! # Quick start
+//!
+//! Two *conflicting* objectives over a bitset: reward the set bits **and** the
+//! zero bits. Higher is better for both, so no single genome wins outright —
+//! the run converges to a *front* of trade-off solutions.
+//!
+//! ```
+//! use talgene::multiobjective::{MultiObjectiveEvolver, ParetoTournament};
+//! use talgene::prelude::*;
+//! use rand::rngs::StdRng;
+//! use rand::SeedableRng;
+//!
+//! let objectives = |g: &Bits| vec![g.count_ones() as f64, (g.len() - g.count_ones()) as f64];
+//!
+//! let result = MultiObjectiveEvolver::random(
+//!     32,
+//!     |rng| Bits::random(16, rng),
+//!     objectives,
+//!     StdRng::seed_from_u64(7),
+//! )
+//! .select(ParetoTournament::new(3))
+//! .cross(SinglePoint)
+//! .mutate(BitFlip)
+//! .max_generations(20)
+//! .run();
+//!
+//! // The run ends with a Pareto front of non-dominated solutions.
+//! assert!(!result.front().is_empty());
+//! ```
+//!
+//! # Pareto utilities
+//!
+//! [`dominates`], [`pareto_front_indices`], [`pareto_front`] and
+//! [`pareto_front_of`] implement the standard *maximization* convention (an
+//! objective value is better when larger — the same convention as the scalar
+//! [`Evolver`], so negate minimization objectives with
+//! [`minimize`](crate::minimize) per component).
+//!
+//! # Selectors
+//!
+//! Selection uses the unified [`Selector`] trait
+//! at `O = Vec<f64>`: it returns one parent ranked by dominance.
+//! [`ParetoTournament`] and [`FrontSelector`] are the built-ins.
+//!
+//! # Reference parity notes
+//!
+//! Ported from `PyGenAlgo`'s `MultiObjectiveGA`, `ParetoFrontSelector`,
+//! `ParetoTournamentSelector` and the Pareto helpers in `utils/utilities.py`,
+//! with deliberate divergences:
+//!
+//! - **Selectors return one parent.** The reference `ParetoFrontSelector` is a
+//!   *population-level* operator (it returns the whole next generation: every
+//!   front member plus stochastically sampled extras). Talgene's selectors all
+//!   return a single parent, so [`FrontSelector`] is the natural single-parent
+//!   analogue: a uniform pick from the current front.
+//! - **Pareto-front elitism by default.** The reference `MultiObjectiveGA`
+//!   accepts all offspring each generation (`update_population` with
+//!   `only_the_best = false`) — no elitism at all. Talgene instead preserves
+//!   the Pareto front of parents + offspring (`pareto_elitism(true)`, the
+//!   default); `pareto_elitism(false)` reproduces the reference's accept-all
+//!   behaviour.
+//! - **Exact dominance.** The reference compares with a relative epsilon
+//!   (`rel_eps = 1e-6`) and optionally drops duplicate points. Talgene uses
+//!   exact dominance with no tolerance; duplicate objective vectors never
+//!   dominate each other, so all copies stay on the front.
+//! - **Front truncation is uniform.** When the front exceeds the population
+//!   size, the reference has no principled truncation (no crowding distance);
+//!   talgene subsamples the front uniformly. There is no NSGA-II crowding.
+//! - **No `RunConfig` switches.** The reference's `shuffle` / `only_the_best`
+//!   / `correction` / `parallel` / `adapt_probs` knobs are not reproduced;
+//!   talgene uses composable [`StopCondition`](crate::evolve::StopCondition)s
+//!   and the existing repair hook.
+//! - **Any selector.** The reference engine hard-requires a Pareto selector;
+//!   [`MultiObjectiveEvolver`] accepts any vector [`Selector`] and defaults to
+//!   [`ParetoTournament`] of size 2.
+
+use rand::Rng;
+
+use crate::evolve::Evolver;
+use crate::genome::Genome;
+use crate::individual::{Individual, Population};
+use crate::operators::Selector;
+
+/// Whether `a` *dominates* `b` under the maximization convention: `a` is at
+/// least as good as `b` on **every** objective and strictly better on **at
+/// least one**.
+///
+/// Vectors of different lengths never dominate (the comparison is undefined).
+///
+/// ```
+/// use talgene::multiobjective::dominates;
+///
+/// assert!(dominates(&[3.0, 2.0], &[2.0, 1.0])); // better on both
+/// assert!(dominates(&[2.0, 2.0], &[2.0, 1.0])); // equal + better
+/// assert!(!dominates(&[1.0, 1.0], &[1.0, 1.0])); // identical never dominates
+/// assert!(!dominates(&[3.0, 1.0], &[1.0, 3.0])); // conflicting objectives
+/// ```
+#[must_use]
+pub fn dominates(a: &[f64], b: &[f64]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| x >= y)
+        && a.iter().zip(b).any(|(x, y)| x > y)
+}
+
+/// Indices of the **non-dominated** points (the Pareto front), in ascending
+/// order, under the maximization convention of [`dominates`].
+///
+/// A finite, non-empty set always has at least one non-dominated point, so the
+/// result is never empty. Points with identical objectives do not dominate each
+/// other, so duplicates all appear on the front.
+///
+/// NaN caveat: NaN never compares `>=`/`>`, so an objective vector carrying NaN
+/// is dominated by nothing and **always** lands on the front. Avoid NaN
+/// objectives (e.g. repair or penalize them in the fitness function).
+///
+/// ```
+/// use talgene::multiobjective::pareto_front_indices;
+///
+/// let objectives = vec![vec![3.0, 1.0], vec![2.0, 2.0], vec![1.0, 1.0]];
+/// assert_eq!(pareto_front_indices(&objectives), vec![0, 1]);
+/// ```
+#[must_use]
+pub fn pareto_front_indices(objectives: &[Vec<f64>]) -> Vec<usize> {
+    let n = objectives.len();
+    let mut front = Vec::with_capacity(n);
+    for i in 0..n {
+        // `i` is on the front unless some other point dominates it.
+        let dominated = (0..n).any(|j| j != i && dominates(&objectives[j], &objectives[i]));
+        if !dominated {
+            front.push(i);
+        }
+    }
+    front
+}
+
+/// The non-dominated points themselves (maximization convention), in the order
+/// of [`pareto_front_indices`].
+///
+/// ```
+/// use talgene::multiobjective::pareto_front;
+///
+/// let objectives = vec![vec![3.0, 1.0], vec![1.0, 1.0], vec![2.0, 2.0]];
+/// assert_eq!(pareto_front(&objectives), vec![vec![3.0, 1.0], vec![2.0, 2.0]]);
+/// ```
+#[must_use]
+pub fn pareto_front(objectives: &[Vec<f64>]) -> Vec<Vec<f64>> {
+    pareto_front_indices(objectives)
+        .into_iter()
+        .map(|i| objectives[i].clone())
+        .collect()
+}
+
+/// Indices of the individuals on the Pareto front of a vector-objective
+/// population (maximization convention), in ascending order.
+///
+/// ```
+/// use talgene::multiobjective::pareto_front_of;
+/// use talgene::prelude::*;
+///
+/// let pop: Population<Bits, Vec<f64>> = Population::new(vec![
+///     Individual::new(Bits::new(1), vec![3.0, 1.0]),
+///     Individual::new(Bits::new(2), vec![2.0, 2.0]),
+///     Individual::new(Bits::new(3), vec![1.0, 1.0]),
+/// ]);
+/// assert_eq!(pareto_front_of(&pop), vec![0, 1]);
+/// ```
+#[must_use]
+pub fn pareto_front_of<G: Genome>(population: &Population<G, Vec<f64>>) -> Vec<usize> {
+    pareto_front_of_pool(population.iter())
+}
+
+/// Pareto front of an iterable of individuals (maximization convention). The
+/// single extraction path shared by [`pareto_front_of`] and the vector
+/// `Objective` dispatch (survival and generation finalization in
+/// [`Evolver`]).
+pub(crate) fn pareto_front_of_pool<'a, G: Genome>(
+    pool: impl Iterator<Item = &'a Individual<G, Vec<f64>>>,
+) -> Vec<usize> {
+    let objectives: Vec<Vec<f64>> = pool
+        .map(|individual| individual.objective().clone())
+        .collect();
+    pareto_front_indices(&objectives)
+}
+
+/// Pareto tournament selection: pick `size` random contenders, then a random
+/// one of those on the *contestants'* Pareto front.
+///
+/// This is the multi-objective analogue of [`Tournament`](crate::operators::Tournament): larger `size`
+/// increases selection pressure. A tournament of one contestant degenerates to
+/// a uniform pick (a single point is always on its own front).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParetoTournament {
+    size: usize,
+}
+
+impl ParetoTournament {
+    /// Create a Pareto tournament selector drawing `size` contenders per pick.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `size < 1`.
+    #[must_use]
+    pub const fn new(size: usize) -> Self {
+        assert!(size >= 1, "tournament size must be at least 1");
+        Self { size }
+    }
+
+    /// Number of contenders per draw.
+    #[must_use]
+    pub const fn size(&self) -> usize {
+        self.size
+    }
+}
+
+impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoTournament {
+    fn select<'a>(
+        &self,
+        population: &'a Population<G, Vec<f64>>,
+        rng: &mut R,
+    ) -> &'a Individual<G, Vec<f64>> {
+        let individuals = population.individuals();
+        let len = individuals.len();
+        // `size` distinct contenders, clamped to the population size.
+        let k = self.size.min(len);
+        let contestants: Vec<usize> = rand::seq::index::sample(rng, len, k).into_vec();
+        let objectives: Vec<Vec<f64>> = contestants
+            .iter()
+            .map(|&idx| individuals[idx].objective().clone())
+            .collect();
+        // Pareto front *within the contenders* (local indices `0..k`); a single
+        // non-dominated point always remains, so the front is never empty.
+        let front = pareto_front_indices(&objectives);
+        let pick = front[rng.random_range(0..front.len())];
+        &individuals[contestants[pick]]
+    }
+}
+
+/// Uniform selection from the population's Pareto front.
+///
+/// The single-parent analogue of the reference's population-level
+/// `ParetoFrontSelector`: pick uniformly among the individuals on the current
+/// front. When every individual is non-dominated this is exactly uniform
+/// [`Random`](crate::operators::Random) selection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrontSelector;
+
+impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for FrontSelector {
+    fn select<'a>(
+        &self,
+        population: &'a Population<G, Vec<f64>>,
+        rng: &mut R,
+    ) -> &'a Individual<G, Vec<f64>> {
+        let individuals = population.individuals();
+        let front = pareto_front_of(population);
+        let pick = front[rng.random_range(0..front.len())];
+        &individuals[pick]
+    }
+}
+
+/// Multi-objective evolution: the [`Evolver`] engine
+/// specialized to vector objectives.
+///
+/// `G` is the genome, `F` the vector objective (`Fn(&G) -> Vec<f64>`, every
+/// component maximized), `R` the random number generator. The engine is the
+/// very same [`Evolver`] — same builders, same
+/// iteration, same `run` — with the objective-kind behavior selected for
+/// `Vec<f64>`: selection defaults to [`ParetoTournament`] of size 2, and
+/// survivor selection preserves the **Pareto front** of parents and offspring
+/// instead of the top-`n` by fitness (see `pareto_elitism` on the evolver).
+pub type MultiObjectiveEvolver<G, F, R> = Evolver<G, F, R, Vec<f64>>;
+
+#[cfg(test)]
+mod tests {
+    // Tests use fixed seeds and exactly representable values, so strict float
+    // comparisons and small index casts are intentional.
+    #![allow(clippy::float_cmp, clippy::cast_precision_loss)]
+
+    use std::time::Duration;
+
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    use super::*;
+    use crate::encoding::Bits;
+    use crate::operators::{BitFlip, SinglePoint};
+
+    /// Two conflicting objectives: reward set bits and reward zero bits.
+    fn two_objectives(g: &Bits) -> Vec<f64> {
+        vec![g.count_ones() as f64, (g.len() - g.count_ones()) as f64]
+    }
+
+    /// `OneMax` padded with a constant second objective: dominance reduces to a
+    /// strict order on the first, so the front is the argmax set.
+    fn onemax_padded(g: &Bits) -> Vec<f64> {
+        vec![g.count_ones() as f64, 0.0]
+    }
+
+    /// Objective vectors of [`mixed_pop`]'s three front members.
+    const FRONT_OBJECTIVES: [[f64; 2]; 3] = [[3.0, 1.0], [2.0, 2.0], [1.0, 3.0]];
+
+    /// A population whose Pareto front is indices 0, 1, 2 (mutually
+    /// non-dominated); indices 3 and 4 are dominated by all three.
+    fn mixed_pop() -> Population<Bits, Vec<f64>> {
+        Population::new(vec![
+            Individual::new(
+                Bits::from_bools(&[true, false, false, false]),
+                vec![3.0, 1.0],
+            ),
+            Individual::new(
+                Bits::from_bools(&[true, true, false, false]),
+                vec![2.0, 2.0],
+            ),
+            Individual::new(Bits::from_bools(&[true, true, true, false]), vec![1.0, 3.0]),
+            Individual::new(
+                Bits::from_bools(&[false, false, false, false]),
+                vec![1.0, 1.0],
+            ),
+            Individual::new(Bits::new(0), vec![0.5, 0.5]),
+        ])
+    }
+
+    /// Whether `obj` is one of [`FRONT_OBJECTIVES`].
+    fn is_front_member(obj: &[f64]) -> bool {
+        FRONT_OBJECTIVES.iter().any(|front| *front == obj)
+    }
+
+    #[test]
+    fn dominance_basics() {
+        // Strictly better on every objective.
+        assert!(dominates(&[3.0, 2.0], &[2.0, 1.0]));
+        // The reverse is false.
+        assert!(!dominates(&[2.0, 1.0], &[3.0, 2.0]));
+        // Equal on one, better on the other: still dominates.
+        assert!(dominates(&[2.0, 2.0], &[2.0, 1.0]));
+        // Identical points never dominate (irreflexive).
+        assert!(!dominates(&[1.0, 1.0], &[1.0, 1.0]));
+        // Conflicting objectives: neither dominates.
+        assert!(!dominates(&[3.0, 1.0], &[1.0, 3.0]));
+        assert!(!dominates(&[1.0, 3.0], &[3.0, 1.0]));
+        // Mismatched lengths never dominate.
+        assert!(!dominates(&[1.0], &[1.0, 1.0]));
+    }
+
+    #[test]
+    fn pareto_front_indices_finds_non_dominated() {
+        let objectives = vec![
+            vec![3.0, 1.0], // 0: front
+            vec![2.0, 2.0], // 1: front
+            vec![1.0, 3.0], // 2: front
+            vec![1.0, 1.0], // 3: dominated
+            vec![0.0, 0.0], // 4: dominated
+        ];
+        assert_eq!(pareto_front_indices(&objectives), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn pareto_front_returns_points() {
+        let objectives = vec![vec![3.0, 1.0], vec![1.0, 1.0], vec![2.0, 2.0]];
+        assert_eq!(
+            pareto_front(&objectives),
+            vec![vec![3.0, 1.0], vec![2.0, 2.0]]
+        );
+    }
+
+    #[test]
+    fn all_duplicates_stay_on_front() {
+        let objectives = vec![vec![1.0, 1.0], vec![1.0, 1.0], vec![1.0, 1.0]];
+        assert_eq!(pareto_front_indices(&objectives), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn single_point_is_on_front() {
+        assert_eq!(pareto_front_indices(&[vec![5.0]]), vec![0]);
+    }
+
+    #[test]
+    fn pareto_front_of_population() {
+        let pop = mixed_pop();
+        // Front is {0,1,2}; indices 3 ([1,1]) and 4 ([0.5,0.5]) are dominated.
+        assert_eq!(pareto_front_of(&pop), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn pareto_tournament_full_population_picks_a_front_member() {
+        // With every individual a contestant, the contenders' front is the
+        // whole-population front, so the winner is always a front member.
+        let pop = mixed_pop();
+        let mut rng = StdRng::seed_from_u64(1);
+        let sel = ParetoTournament::new(pop.len());
+        for _ in 0..64 {
+            let picked = sel.select(&pop, &mut rng);
+            assert!(
+                is_front_member(picked.objective()),
+                "picked {:?} must be a front member",
+                picked.objective()
+            );
+        }
+    }
+
+    #[test]
+    fn front_selector_picks_a_front_member() {
+        let pop = mixed_pop();
+        let mut rng = StdRng::seed_from_u64(2);
+        let sel = FrontSelector;
+        for _ in 0..64 {
+            let picked = sel.select(&pop, &mut rng);
+            assert!(is_front_member(picked.objective()));
+        }
+    }
+
+    #[test]
+    fn pareto_tournament_size_is_recorded() {
+        assert_eq!(ParetoTournament::new(5).size(), 5);
+    }
+
+    #[test]
+    #[should_panic(expected = "at least 1")]
+    fn pareto_tournament_zero_panics() {
+        let _ = ParetoTournament::new(0);
+    }
+
+    #[test]
+    fn population_size_and_front_are_maintained() {
+        let mut evolver = MultiObjectiveEvolver::random(
+            24,
+            |rng| Bits::random(10, rng),
+            two_objectives,
+            StdRng::seed_from_u64(3),
+        )
+        .cross(SinglePoint)
+        .mutate(BitFlip)
+        .max_generations(8);
+        for generation in &mut evolver {
+            assert_eq!(generation.population().len(), 24);
+            assert!(generation.front_size() >= 1);
+            assert!(!generation.front_individuals().is_empty());
+        }
+    }
+
+    #[test]
+    fn constant_objective_reduces_to_scalar_selection() {
+        // With a constant second objective the front is the argmax of the
+        // first, so the engine must behave like OneMax. Convergence is slower
+        // than the scalar `Evolver` because the next generation keeps the whole
+        // (possibly tied) front and fills the remainder uniformly from the
+        // dominated pool, so the budget is generous.
+        let result = MultiObjectiveEvolver::random(
+            32,
+            |rng| Bits::random(16, rng),
+            onemax_padded,
+            StdRng::seed_from_u64(4),
+        )
+        .cross(SinglePoint)
+        .mutate(BitFlip)
+        .max_generations(1000)
+        .run();
+        let best = result
+            .front()
+            .iter()
+            .map(|ind| ind.objective()[0])
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(
+            best >= 14.0,
+            "front must concentrate near the OneMax optimum, got {best}"
+        );
+    }
+
+    #[test]
+    fn max_generations_yields_exactly_n() {
+        let mut evolver = MultiObjectiveEvolver::random(
+            16,
+            |rng| Bits::random(8, rng),
+            two_objectives,
+            StdRng::seed_from_u64(5),
+        )
+        .max_generations(6);
+        let count = evolver.by_ref().count();
+        assert_eq!(count, 6, "generations 0..=5 inclusive");
+        assert!(evolver.is_finished());
+        assert!(evolver.next().is_none());
+    }
+
+    #[test]
+    fn without_elitism_offspring_replace_the_population() {
+        let mut evolver = MultiObjectiveEvolver::random(
+            16,
+            |rng| Bits::random(8, rng),
+            two_objectives,
+            StdRng::seed_from_u64(6),
+        )
+        .pareto_elitism(false)
+        .mutate(BitFlip)
+        .max_generations(4);
+        for generation in &mut evolver {
+            assert_eq!(generation.population().len(), 16);
+        }
+    }
+
+    #[test]
+    fn evaluations_count_bred_offspring() {
+        // Population 16 breeds exactly 16 offspring per generation; generation
+        // 0 spends nothing.
+        let mut evolver = MultiObjectiveEvolver::random(
+            16,
+            |rng| Bits::random(8, rng),
+            two_objectives,
+            StdRng::seed_from_u64(7),
+        )
+        .mutate(BitFlip)
+        .max_generations(4);
+        let mut last = None;
+        for generation in &mut evolver {
+            last = Some(generation);
+        }
+        let last = last.expect("generations");
+        assert_eq!(last.evaluations(), 3 * 16);
+        assert_eq!(evolver.evaluations(), 3 * 16);
+    }
+
+    #[test]
+    fn first_generation_has_spent_nothing() {
+        let mut evolver = MultiObjectiveEvolver::random(
+            16,
+            |rng| Bits::random(8, rng),
+            two_objectives,
+            StdRng::seed_from_u64(8),
+        )
+        .max_generations(2);
+        let gen0 = evolver.next().expect("first generation");
+        assert_eq!(gen0.evaluations(), 0);
+        assert_eq!(evolver.evaluations(), 0);
+    }
+
+    #[test]
+    fn max_evaluations_stops_the_run() {
+        // Population 8 breeds 8 offspring per generation; a budget of 20 fires
+        // during generation 3 (24 >= 20).
+        let result = MultiObjectiveEvolver::random(
+            8,
+            |rng| Bits::random(6, rng),
+            two_objectives,
+            StdRng::seed_from_u64(9),
+        )
+        .mutate(BitFlip)
+        .stop_on_evaluations(20)
+        .run();
+        assert_eq!(result.generations_run(), 4, "generations 0..=3");
+        assert_eq!(result.evaluations(), 24);
+    }
+
+    #[test]
+    fn solution_found_predicate_and_stop() {
+        let mut evolver = MultiObjectiveEvolver::random(
+            32,
+            |rng| Bits::random(12, rng),
+            onemax_padded,
+            StdRng::seed_from_u64(10),
+        )
+        .cross(SinglePoint)
+        .mutate(BitFlip)
+        .solution_when(|g: &Bits| g.count_ones() >= 9)
+        .stop_on_solution()
+        .max_generations(400);
+        let mut found_at = None;
+        for generation in &mut evolver {
+            if generation.has_solution() {
+                found_at = Some(generation.index());
+                break;
+            }
+        }
+        let idx = found_at.expect("must find a 9-ones genome within 400 generations");
+        assert!(evolver.is_finished(), "stop_on_solution must end the run");
+        assert!(idx < 400);
+    }
+
+    #[test]
+    fn repair_hook_constrains_bred_offspring() {
+        // Bit 0 is "forbidden"; the repair hook clears it on every bred genome,
+        // so no front member may carry it.
+        let objectives = |g: &Bits| {
+            vec![
+                g.count_ones() as f64 - if g.get(0) { 1000.0 } else { 0.0 },
+                0.0,
+            ]
+        };
+        let clear_bit0 = |g: &mut Bits| g.set(0, false);
+        let result = MultiObjectiveEvolver::random(
+            16,
+            |rng| Bits::random(8, rng),
+            objectives,
+            StdRng::seed_from_u64(11),
+        )
+        .cross(SinglePoint)
+        .mutate(BitFlip)
+        .repair(clear_bit0)
+        .max_generations(60)
+        .run();
+        for ind in result.front() {
+            assert!(
+                !ind.genome().get(0),
+                "front members must have bit 0 cleared by repair"
+            );
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "within [0, 1]")]
+    fn crossover_rate_out_of_bounds_panics() {
+        let evolver = MultiObjectiveEvolver::random(
+            8,
+            |rng| Bits::random(6, rng),
+            two_objectives,
+            StdRng::seed_from_u64(12),
+        );
+        let _ = evolver.crossover_rate(1.5);
+    }
+
+    #[test]
+    #[should_panic(expected = "within [0, 1]")]
+    fn mutation_rate_nan_panics() {
+        let evolver = MultiObjectiveEvolver::random(
+            8,
+            |rng| Bits::random(6, rng),
+            two_objectives,
+            StdRng::seed_from_u64(13),
+        );
+        let _ = evolver.mutation_rate(f64::NAN);
+    }
+
+    #[test]
+    fn run_result_reports_front_and_timing() {
+        let result = MultiObjectiveEvolver::random(
+            24,
+            |rng| Bits::random(10, rng),
+            two_objectives,
+            StdRng::seed_from_u64(14),
+        )
+        .cross(SinglePoint)
+        .mutate(BitFlip)
+        .max_generations(30)
+        .run();
+        assert!(!result.front().is_empty());
+        assert_eq!(result.generations_run(), 30);
+        assert!(result.elapsed() < Duration::from_secs(10));
+        // The front is consistent with the last generation.
+        assert_eq!(result.front().len(), result.generation().front_size());
+    }
+
+    #[test]
+    fn population_advances_between_generations() {
+        // Regression: the breeding stock must be the *previous* generation.
+        // If the engine failed to store each next population, every
+        // generation would breed from the frozen starting population.
+        let mut evolver = MultiObjectiveEvolver::random(
+            16,
+            |rng| Bits::random(8, rng),
+            two_objectives,
+            StdRng::seed_from_u64(21),
+        )
+        .cross(SinglePoint)
+        .mutate(BitFlip)
+        .max_generations(4);
+        let initial: Vec<Vec<f64>> = evolver
+            .population()
+            .iter()
+            .map(|ind| ind.objective().clone())
+            .collect();
+        for _ in 0..3 {
+            evolver.next().expect("generation");
+        }
+        let advanced: Vec<Vec<f64>> = evolver
+            .population()
+            .iter()
+            .map(|ind| ind.objective().clone())
+            .collect();
+        assert_ne!(
+            initial, advanced,
+            "the population must advance between generations"
+        );
+    }
+}

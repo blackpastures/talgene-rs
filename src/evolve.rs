@@ -86,6 +86,27 @@ impl<G: Genome, O> Generation<G, O> {
         }
     }
 
+    /// Crate-internal constructor for front-tracking engines (multi-objective
+    /// evolution): best-ever / stagnation stay unset, the front carries the
+    /// generation's summary.
+    pub(crate) fn with_front(
+        index: usize,
+        population: Population<G, O>,
+        front: Vec<usize>,
+        evaluations: usize,
+        has_solution: bool,
+    ) -> Self {
+        Self {
+            index,
+            population,
+            best_ever: None,
+            stagnation: 0,
+            evaluations,
+            has_solution,
+            front,
+        }
+    }
+
     /// Zero-based generation index (0 = starting population).
     #[must_use]
     pub const fn index(&self) -> usize {
@@ -393,6 +414,26 @@ impl<G: Genome, O> RunResult<G, O> {
         }
     }
 
+    /// Crate-internal constructor for front-reporting engines
+    /// (multi-objective evolution): no best individual, the front carries
+    /// the run's result.
+    pub(crate) fn with_front(
+        generation: Generation<G, O>,
+        front: Vec<Individual<G, O>>,
+        generations_run: usize,
+        evaluations: usize,
+        elapsed: Duration,
+    ) -> Self {
+        Self {
+            generation,
+            best: None,
+            front,
+            generations_run,
+            evaluations,
+            elapsed,
+        }
+    }
+
     /// The last generation produced.
     #[must_use]
     pub const fn generation(&self) -> &Generation<G, O> {
@@ -638,6 +679,109 @@ impl Objective for f64 {
     }
 }
 
+impl Objective for Vec<f64> {
+    fn default_selector<G: Genome, R: Rng>() -> Box<dyn Selector<G, R, Self> + Send + Sync> {
+        Box::new(crate::multiobjective::ParetoTournament::new(2))
+    }
+
+    fn elites<G: Genome>(
+        _population: &Population<G, Self>,
+        _count: usize,
+    ) -> Vec<Individual<G, Self>> {
+        // Vector objectives have no fitness ranking; survival is front-based.
+        Vec::new()
+    }
+
+    fn survive<G: Genome, R: Rng>(
+        parents: &Population<G, Self>,
+        _elites: Vec<Individual<G, Self>>,
+        offspring: Vec<Individual<G, Self>>,
+        size: usize,
+        front_elitism: bool,
+        rng: &mut R,
+    ) -> Population<G, Self> {
+        if !front_elitism {
+            return Population::new(offspring.into_iter().take(size).collect());
+        }
+
+        // Pool parents and offspring.
+        let mut pool: Vec<Individual<G, Self>> = Vec::with_capacity(2 * size);
+        pool.extend(parents.iter().cloned());
+        pool.extend(offspring);
+
+        let front = crate::multiobjective::pareto_front_of_pool(pool.iter());
+        let mut next: Vec<Individual<G, Self>> = Vec::with_capacity(size);
+
+        if front.len() >= size {
+            // The front covers (or overflows) the population: keep `size` of it.
+            let chosen: Vec<usize> = if front.len() == size {
+                front
+            } else {
+                let mut sub = rand::seq::index::sample(rng, front.len(), size).into_vec();
+                sub.sort_unstable();
+                sub.into_iter().map(|j| front[j]).collect()
+            };
+            for idx in chosen {
+                next.push(pool[idx].clone());
+            }
+        } else {
+            // Keep the whole front, then fill the remainder from non-front pool
+            // members. `need <= candidates` always holds here, so the fill is
+            // sampling without replacement.
+            let mut in_front = vec![false; pool.len()];
+            for &idx in &front {
+                in_front[idx] = true;
+                next.push(pool[idx].clone());
+            }
+            let need = size - next.len();
+            let candidates: Vec<usize> = (0..pool.len()).filter(|&i| !in_front[i]).collect();
+            let mut fill = rand::seq::index::sample(rng, candidates.len(), need).into_vec();
+            fill.sort_unstable();
+            for j in fill {
+                next.push(pool[candidates[j]].clone());
+            }
+        }
+
+        debug_assert_eq!(next.len(), size);
+        Population::new(next)
+    }
+
+    fn track_best<G: Genome>(
+        _best_ever: &mut Option<Individual<G, Self>>,
+        _stagnation: &mut usize,
+        _population: &Population<G, Self>,
+    ) {
+        // Vector objectives have no total order to track.
+    }
+
+    fn finish<G: Genome>(
+        index: usize,
+        population: Population<G, Self>,
+        _best_ever: Option<&Individual<G, Self>>,
+        _stagnation: usize,
+        evaluations: usize,
+        has_solution: bool,
+    ) -> Generation<G, Self> {
+        let front = crate::multiobjective::pareto_front_of(&population);
+        Generation::with_front(index, population, front, evaluations, has_solution)
+    }
+
+    fn finish_run<G: Genome>(
+        generation: Generation<G, Self>,
+        _best_ever: Option<Individual<G, Self>>,
+        generations_run: usize,
+        evaluations: usize,
+        elapsed: Duration,
+    ) -> RunResult<G, Self> {
+        let front: Vec<Individual<G, Self>> = generation
+            .front_individuals()
+            .into_iter()
+            .cloned()
+            .collect();
+        RunResult::with_front(generation, front, generations_run, evaluations, elapsed)
+    }
+}
+
 /// The genetic algorithm engine: a fluent builder *and* an iterator of
 /// [`Generation`]s.
 ///
@@ -826,6 +970,28 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
 
     /// Add a termination condition. The run stops as soon as any condition
     /// fires.
+    ///
+    /// Any [`StopCondition`] over the objective type works — including a
+    /// [`StopWhen`] closure over vector generations:
+    ///
+    /// ```
+    /// use talgene::multiobjective::MultiObjectiveEvolver;
+    /// use talgene::prelude::*;
+    /// use rand::rngs::StdRng;
+    /// use rand::SeedableRng;
+    ///
+    /// let objectives = |g: &Bits| vec![g.count_ones() as f64];
+    /// let mut evolver = MultiObjectiveEvolver::random(
+    ///     16,
+    ///     |rng| Bits::random(8, rng),
+    ///     objectives,
+    ///     StdRng::seed_from_u64(0),
+    /// )
+    /// .stop_when(StopWhen::new(|generation: &Generation<Bits, Vec<f64>>| {
+    ///     generation.front_size() >= 1
+    /// }));
+    /// assert!(evolver.next().is_some());
+    /// ```
     #[must_use]
     pub fn stop_when<C>(mut self, condition: C) -> Self
     where
@@ -955,6 +1121,20 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R, f64> {
     #[must_use]
     pub fn stop_on_stagnation(self, limit: usize) -> Self {
         self.stop_when(NoImprovement::new(limit))
+    }
+}
+
+impl<G: Genome, F, R: Rng> Evolver<G, F, R, Vec<f64>> {
+    /// Whether the next generation preserves the Pareto front of parents and
+    /// offspring (default `true`).
+    ///
+    /// When `false`, the bred offspring simply replace the population — the
+    /// accept-all behaviour of the reference `MultiObjectiveGA`. Turning
+    /// elitism off removes the guarantee that no front individual is lost.
+    #[must_use]
+    pub const fn pareto_elitism(mut self, enabled: bool) -> Self {
+        self.pareto_elitism = enabled;
+        self
     }
 }
 
