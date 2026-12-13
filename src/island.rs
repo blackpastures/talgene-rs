@@ -67,11 +67,11 @@ const DEFAULT_MIGRATION_PERIOD: usize = 10;
 /// A mutable view of one island during a migration round.
 ///
 /// Handed to [`Migrator::migrate`]; one view per island, in island order.
-pub struct Island<'a, G: Genome> {
+pub struct IslandView<'a, G: Genome> {
     population: &'a mut Population<G>,
 }
 
-impl<'a, G: Genome> Island<'a, G> {
+impl<'a, G: Genome> IslandView<'a, G> {
     pub(crate) fn new(population: &'a mut Population<G>) -> Self {
         Self { population }
     }
@@ -99,7 +99,7 @@ impl<'a, G: Genome> Island<'a, G> {
 /// immigrant lands).
 pub trait Migrator<G: Genome, R: Rng>: fmt::Debug + Send + Sync {
     /// Perform one migration round.
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R);
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R);
 }
 
 /// Clockwise migration: every island receives the best individual of its
@@ -136,7 +136,7 @@ impl Clockwise {
 }
 
 impl<G: Genome, R: Rng> Migrator<G, R> for Clockwise {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R) {
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 {
             return;
@@ -185,7 +185,7 @@ impl RandomAssignment {
 }
 
 impl<G: Genome, R: Rng> Migrator<G, R> for RandomAssignment {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R) {
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 {
             return;
@@ -234,7 +234,7 @@ impl FullyConnected {
 }
 
 impl<G: Genome, R: Rng> Migrator<G, R> for FullyConnected {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R) {
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
             return;
@@ -287,7 +287,7 @@ impl Hypercube {
 }
 
 impl<G: Genome, R: Rng> Migrator<G, R> for Hypercube {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R) {
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
             return;
@@ -342,7 +342,7 @@ impl RandomGraph {
 }
 
 impl<G: Genome, R: Rng> Migrator<G, R> for RandomGraph {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R) {
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
             return;
@@ -394,7 +394,7 @@ impl Star {
 }
 
 impl<G: Genome, R: Rng> Migrator<G, R> for Star {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R) {
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
             return;
@@ -457,7 +457,7 @@ impl<G: Genome, R: Rng> MetaMigration<G, R> {
 }
 
 impl<G: Genome, R: Rng> Migrator<G, R> for MetaMigration<G, R> {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [Island<'_, G>], rng: &mut R) {
+    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let idx = rng.random_range(0..self.operators.len());
         self.operators[idx].migrate(bests, islands, rng);
     }
@@ -703,10 +703,10 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
             .iter()
             .map(|ev| ev.population().fittest().clone())
             .collect();
-        let mut views: Vec<Island<'_, G>> = self
+        let mut views: Vec<IslandView<'_, G>> = self
             .evolvers
             .iter_mut()
-            .map(|ev| Island::new(ev.population_mut()))
+            .map(|ev| IslandView::new(ev.population_mut()))
             .collect();
         migrator.migrate(&bests, &mut views, &mut self.rng);
     }
@@ -858,8 +858,8 @@ mod tests {
         )
     }
 
-    fn views(pops: &mut [Population<Bits>]) -> Vec<Island<'_, Bits>> {
-        pops.iter_mut().map(Island::new).collect()
+    fn views(pops: &mut [Population<Bits>]) -> Vec<IslandView<'_, Bits>> {
+        pops.iter_mut().map(IslandView::new).collect()
     }
 
     fn bests(pops: &[Population<Bits>]) -> Vec<Individual<Bits>> {

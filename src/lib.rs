@@ -117,7 +117,7 @@ pub use crate::evolve::{
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
 pub use crate::island::{
-    Clockwise, FullyConnected, Hypercube, Island, Islands, MetaMigration, Migrator,
+    Clockwise, FullyConnected, Hypercube, IslandView, Islands, MetaMigration, Migrator,
     RandomAssignment, RandomGraph, Star,
 };
 pub use crate::multiobjective::{
@@ -183,7 +183,7 @@ pub mod prelude {
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
     pub use crate::island::{
-        Clockwise, FullyConnected, Hypercube, Island, Islands, MetaMigration, Migrator,
+        Clockwise, FullyConnected, Hypercube, IslandView, Islands, MetaMigration, Migrator,
         RandomAssignment, RandomGraph, Star,
     };
     pub use crate::minimize;
