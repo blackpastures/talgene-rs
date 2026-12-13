@@ -126,7 +126,7 @@ pub struct SteadyStateEvolver<G: Genome, F, R: Rng> {
     mutation_rate: f64,
     replace_size: usize,
     replacement: Replacement,
-    conditions: Vec<Box<dyn StopCondition<G> + Send + Sync>>,
+    conditions: Vec<Box<dyn StopCondition<G, f64> + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed repair hook; see `repair`
@@ -377,7 +377,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     #[must_use]
     pub fn stop_when<C>(mut self, condition: C) -> Self
     where
-        C: StopCondition<G> + Send + Sync + 'static,
+        C: StopCondition<G, f64> + Send + Sync + 'static,
     {
         self.conditions.push(Box::new(condition));
         self

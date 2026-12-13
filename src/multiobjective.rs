@@ -79,7 +79,7 @@
 //!   talgene subsamples the front uniformly. There is no NSGA-II crowding.
 //! - **No `RunConfig` switches.** The reference's `shuffle` / `only_the_best`
 //!   / `correction` / `parallel` / `adapt_probs` knobs are not reproduced;
-//!   talgene uses composable [`VectorCriterion`]s and the existing repair hook.
+//!   talgene uses composable [`StopCondition`]s and the existing repair hook.
 //! - **Any selector.** The reference engine hard-requires a Pareto selector;
 //!   [`MultiObjectiveEvolver`] accepts any [`VectorSelector`] and defaults to
 //!   [`ParetoTournament`] of size 2.
@@ -88,7 +88,9 @@ use std::time::Instant;
 
 use rand::Rng;
 
-use crate::evolve::{Generation, RunResult};
+use crate::evolve::{
+    Generation, MaxEvaluations, MaxGenerations, RunResult, SolutionFound, StopCondition,
+};
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
 use crate::operators::{Crossover, Mutator};
@@ -284,121 +286,6 @@ impl<G: Genome, R: Rng> VectorSelector<G, R> for FrontSelector {
     }
 }
 
-/// A termination condition for [`MultiObjectiveEvolver`], checked after every
-/// generation.
-///
-/// The vector-objective counterpart of [`StopCondition`](crate::evolve::StopCondition).
-/// Composable: the run stops as soon as any criterion returns `true`.
-pub trait VectorCriterion<G: Genome>: Send + Sync {
-    /// Whether evolution must stop after `generation`.
-    fn stop(&self, generation: &Generation<G, Vec<f64>>) -> bool;
-}
-
-/// Stop after `max` generations (including the starting population).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MaxVectorGenerations {
-    max: usize,
-}
-
-impl MaxVectorGenerations {
-    /// Stop after at most `max` generations.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `max < 1`.
-    #[must_use]
-    pub const fn new(max: usize) -> Self {
-        assert!(max >= 1, "max generations must be at least 1");
-        Self { max }
-    }
-
-    /// The generation budget.
-    #[must_use]
-    pub const fn max(&self) -> usize {
-        self.max
-    }
-}
-
-impl<G: Genome> VectorCriterion<G> for MaxVectorGenerations {
-    fn stop(&self, generation: &Generation<G, Vec<f64>>) -> bool {
-        generation.index() + 1 >= self.max
-    }
-}
-
-/// Stop once the engine has spent `max` objective evaluations (see
-/// [`Generation::evaluations`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MaxVectorEvaluations {
-    max: usize,
-}
-
-impl MaxVectorEvaluations {
-    /// Stop after at most `max` objective evaluations.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `max < 1`.
-    #[must_use]
-    pub const fn new(max: usize) -> Self {
-        assert!(max >= 1, "evaluation budget must be at least 1");
-        Self { max }
-    }
-
-    /// The evaluation budget.
-    #[must_use]
-    pub const fn max(&self) -> usize {
-        self.max
-    }
-}
-
-impl<G: Genome> VectorCriterion<G> for MaxVectorEvaluations {
-    fn stop(&self, generation: &Generation<G, Vec<f64>>) -> bool {
-        generation.evaluations() >= self.max
-    }
-}
-
-/// Stop based on an arbitrary predicate over the generation.
-///
-/// ```
-/// use talgene::multiobjective::{MultiObjectiveEvolver, VectorStopWhen};
-/// use talgene::prelude::*;
-/// use rand::rngs::StdRng;
-/// use rand::SeedableRng;
-///
-/// let objectives = |g: &Bits| vec![g.count_ones() as f64];
-/// let mut evolver = MultiObjectiveEvolver::random(
-///     16,
-///     |rng| Bits::random(8, rng),
-///     objectives,
-///     StdRng::seed_from_u64(0),
-/// )
-/// .stop_when(VectorStopWhen::new(|generation: &talgene::Generation<Bits, Vec<f64>>| {
-///     generation.front_size() >= 1
-/// }));
-/// assert!(evolver.next().is_some());
-/// ```
-#[derive(Debug)]
-pub struct VectorStopWhen<F> {
-    pred: F,
-}
-
-impl<F> VectorStopWhen<F> {
-    /// Create a criterion from a predicate over vector generations.
-    #[must_use]
-    pub const fn new(pred: F) -> Self {
-        Self { pred }
-    }
-}
-
-impl<G: Genome, F> VectorCriterion<G> for VectorStopWhen<F>
-where
-    F: Fn(&Generation<G, Vec<f64>>) -> bool + Send + Sync,
-{
-    fn stop(&self, generation: &Generation<G, Vec<f64>>) -> bool {
-        (self.pred)(generation)
-    }
-}
-
 /// The multi-objective genetic algorithm engine: a fluent builder *and* an
 /// [`Iterator`] of [`Generation`]s.
 ///
@@ -434,7 +321,7 @@ pub struct MultiObjectiveEvolver<G: Genome, F, R: Rng> {
     crossover_rate: f64,
     mutation_rate: f64,
     pareto_elitism: bool,
-    criteria: Vec<Box<dyn VectorCriterion<G> + Send + Sync>>,
+    conditions: Vec<Box<dyn StopCondition<G, Vec<f64>> + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed repair hook; see `repair`
@@ -460,7 +347,7 @@ impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R> {
             crossover_rate: 1.0,
             mutation_rate: 1.0,
             pareto_elitism: true,
-            criteria: Vec::new(),
+            conditions: Vec::new(),
             solution_when: None,
             repair: None,
             evaluations: 0,
@@ -545,36 +432,56 @@ impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R> {
         self
     }
 
-    /// Add a termination criterion. The run stops as soon as any criterion
+    /// Add a termination condition. The run stops as soon as any condition
     /// fires.
+    ///
+    /// Any [`StopCondition`] over vector generations works — including a
+    /// [`StopWhen`](crate::evolve::StopWhen) closure:
+    ///
+    /// ```
+    /// use talgene::multiobjective::MultiObjectiveEvolver;
+    /// use talgene::prelude::*;
+    /// use rand::rngs::StdRng;
+    /// use rand::SeedableRng;
+    ///
+    /// let objectives = |g: &Bits| vec![g.count_ones() as f64];
+    /// let mut evolver = MultiObjectiveEvolver::random(
+    ///     16,
+    ///     |rng| Bits::random(8, rng),
+    ///     objectives,
+    ///     StdRng::seed_from_u64(0),
+    /// )
+    /// .stop_when(StopWhen::new(|generation: &Generation<Bits, Vec<f64>>| {
+    ///     generation.front_size() >= 1
+    /// }));
+    /// assert!(evolver.next().is_some());
+    /// ```
     #[must_use]
-    pub fn stop_when<C>(mut self, criterion: C) -> Self
+    pub fn stop_when<C>(mut self, condition: C) -> Self
     where
-        C: VectorCriterion<G> + Send + Sync + 'static,
+        C: StopCondition<G, Vec<f64>> + Send + Sync + 'static,
     {
-        self.criteria.push(Box::new(criterion));
+        self.conditions.push(Box::new(condition));
         self
     }
 
-    /// Shorthand for `.stop_when(MaxVectorGenerations::new(max))`.
+    /// Shorthand for `.stop_when(MaxGenerations::new(max))`.
     #[must_use]
     pub fn max_generations(self, max: usize) -> Self {
-        self.stop_when(MaxVectorGenerations::new(max))
+        self.stop_when(MaxGenerations::new(max))
     }
 
-    /// Shorthand for `.stop_when(MaxVectorEvaluations::new(max))`.
+    /// Shorthand for `.stop_when(MaxEvaluations::new(max))`.
     #[must_use]
     pub fn stop_on_evaluations(self, max: usize) -> Self {
-        self.stop_when(MaxVectorEvaluations::new(max))
+        self.stop_when(MaxEvaluations::new(max))
     }
 
     /// Shorthand for stopping as soon as a solution is found (see
     /// [`MultiObjectiveEvolver::solution_when`]).
     #[must_use]
     pub fn stop_on_solution(self) -> Self {
-        self.stop_when(VectorStopWhen::new(
-            |generation: &Generation<G, Vec<f64>>| generation.has_solution(),
-        ))
+        self.stop_when(SolutionFound)
     }
 
     /// Mark individuals satisfying `pred` as solutions: generations containing
@@ -610,7 +517,7 @@ impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R> {
         &self.population
     }
 
-    /// Whether the evolver has exhausted its criteria (or been exhausted by
+    /// Whether the evolver has exhausted its conditions (or been exhausted by
     /// iteration).
     #[must_use]
     pub const fn is_finished(&self) -> bool {
@@ -750,7 +657,7 @@ where
     }
 
     /// Consume a finished population into a [`Generation`], computing its
-    /// Pareto front and checking termination criteria.
+    /// Pareto front and checking termination conditions.
     fn finish_generation(
         &mut self,
         population: Population<G, Vec<f64>>,
@@ -771,7 +678,7 @@ where
         );
         self.index += 1;
 
-        if self.criteria.iter().any(|c| c.stop(&generation)) {
+        if self.conditions.iter().any(|c| c.stop(&generation)) {
             self.finished = true;
         }
 
@@ -1173,18 +1080,6 @@ mod tests {
                 "front members must have bit 0 cleared by repair"
             );
         }
-    }
-
-    #[test]
-    #[should_panic(expected = "at least 1")]
-    fn max_vector_generations_zero_panics() {
-        let _ = MaxVectorGenerations::new(0);
-    }
-
-    #[test]
-    #[should_panic(expected = "at least 1")]
-    fn max_vector_evaluations_zero_panics() {
-        let _ = MaxVectorEvaluations::new(0);
     }
 
     #[test]

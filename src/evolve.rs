@@ -198,9 +198,14 @@ impl<G: Genome> Generation<G, Vec<f64>> {
 /// Composable: the evolver stops as soon as *any* condition returns `true`.
 /// Implement this trait for custom stopping rules, or use
 /// [`Evolver::stop_when`] with a [`StopWhen`] closure.
-pub trait StopCondition<G: Genome>: Send + Sync {
+///
+/// The objective type `O` defaults to `f64` (the scalar case). Conditions
+/// that do not look at the objective — [`MaxGenerations`],
+/// [`MaxEvaluations`], [`SolutionFound`], [`StopWhen`] — work for every `O`;
+/// conditions that do (`FitnessTarget`, `NoImprovement`) are scalar-only.
+pub trait StopCondition<G: Genome, O = f64>: Send + Sync {
     /// Whether evolution must stop after `generation`.
-    fn stop(&self, generation: &Generation<G>) -> bool;
+    fn stop(&self, generation: &Generation<G, O>) -> bool;
 }
 
 /// Stop after `max` generations (including the starting population).
@@ -228,8 +233,8 @@ impl MaxGenerations {
     }
 }
 
-impl<G: Genome> StopCondition<G> for MaxGenerations {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+impl<G: Genome, O> StopCondition<G, O> for MaxGenerations {
+    fn stop(&self, generation: &Generation<G, O>) -> bool {
         generation.index() + 1 >= self.max
     }
 }
@@ -254,8 +259,8 @@ impl FitnessTarget {
     }
 }
 
-impl<G: Genome> StopCondition<G> for FitnessTarget {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+impl<G: Genome> StopCondition<G, f64> for FitnessTarget {
+    fn stop(&self, generation: &Generation<G, f64>) -> bool {
         generation.best_fitness() >= self.target
     }
 }
@@ -287,8 +292,8 @@ impl NoImprovement {
     }
 }
 
-impl<G: Genome> StopCondition<G> for NoImprovement {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+impl<G: Genome> StopCondition<G, f64> for NoImprovement {
+    fn stop(&self, generation: &Generation<G, f64>) -> bool {
         generation.stagnation() >= self.limit
     }
 }
@@ -319,8 +324,8 @@ impl MaxEvaluations {
     }
 }
 
-impl<G: Genome> StopCondition<G> for MaxEvaluations {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+impl<G: Genome, O> StopCondition<G, O> for MaxEvaluations {
+    fn stop(&self, generation: &Generation<G, O>) -> bool {
         generation.evaluations() >= self.max
     }
 }
@@ -330,8 +335,8 @@ impl<G: Genome> StopCondition<G> for MaxEvaluations {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SolutionFound;
 
-impl<G: Genome> StopCondition<G> for SolutionFound {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+impl<G: Genome, O> StopCondition<G, O> for SolutionFound {
+    fn stop(&self, generation: &Generation<G, O>) -> bool {
         generation.has_solution()
     }
 }
@@ -362,11 +367,11 @@ impl<F> StopWhen<F> {
     }
 }
 
-impl<G: Genome, F> StopCondition<G> for StopWhen<F>
+impl<G: Genome, O, F> StopCondition<G, O> for StopWhen<F>
 where
-    F: Fn(&Generation<G>) -> bool + Send + Sync,
+    F: Fn(&Generation<G, O>) -> bool + Send + Sync,
 {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+    fn stop(&self, generation: &Generation<G, O>) -> bool {
         (self.pred)(generation)
     }
 }
@@ -531,7 +536,7 @@ pub struct Evolver<G: Genome, F, R: Rng> {
     crossover_rate: f64,
     mutation_rate: f64,
     elitism: usize,
-    conditions: Vec<Box<dyn StopCondition<G> + Send + Sync>>,
+    conditions: Vec<Box<dyn StopCondition<G, f64> + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed repair hook; see `repair`
@@ -683,7 +688,7 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
     #[must_use]
     pub fn stop_when<C>(mut self, condition: C) -> Self
     where
-        C: StopCondition<G> + Send + Sync + 'static,
+        C: StopCondition<G, f64> + Send + Sync + 'static,
     {
         self.conditions.push(Box::new(condition));
         self
