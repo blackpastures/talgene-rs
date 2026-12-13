@@ -75,6 +75,12 @@ Evolver::random(size, init, fitness, rng)   // builder …
 Without `.cross(..)`, offspring are mutated clones of a single parent; without
 `.mutate(..)`, they are exact clones. Both default rates are `1.0`.
 
+Prefer trickle-over churn to whole-generation swaps? `SteadyStateEvolver` is the
+steady-state engine: each step breeds one small family and replaces only the
+least-fit members of the population (or the fittest / random ones). Its builder,
+operators and criteria mirror `Evolver`'s, so switching between the two is
+usually a one-word change.
+
 Talgene always **maximizes** fitness. For minimization objectives, negate them
 with `minimize(cost)`.
 

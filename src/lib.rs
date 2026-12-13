@@ -45,6 +45,9 @@
 //!   polynomial, random redraw).
 //! - [`Evolver`]: a fluent builder *and* an [`Iterator`] of
 //!   [`Generation`]s, with composable termination [`Criterion`]s.
+//! - [`SteadyStateEvolver`]: the steady-state engine — breeds one small
+//!   family per step and replaces only the worst members of the
+//!   population, instead of whole generations.
 //! - [`Islands`]: the island model — several [`Evolver`]s evolving
 //!   independent populations in lockstep, exchanging their best individuals
 //!   through a [`Migrator`] (ring, random, fully connected, hypercube,
@@ -96,6 +99,7 @@ pub mod individual;
 pub mod island;
 pub mod operators;
 pub mod scalarize;
+pub mod steady_state;
 
 pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
@@ -116,6 +120,7 @@ pub use crate::operators::{
     Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal,
     Swap, Tournament, Truncation, Uniform,
 };
+pub use crate::steady_state::SteadyStateEvolver;
 
 /// Adapt a **minimization** objective into talgene's maximize convention.
 ///
@@ -177,6 +182,7 @@ pub mod prelude {
         Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
         StochasticUniversal, Swap, Tournament, Truncation, Uniform,
     };
+    pub use crate::steady_state::SteadyStateEvolver;
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};
 }
