@@ -1,5 +1,5 @@
 //! The evolution engine: [`Generation`] snapshots, composable termination
-//! [`Criterion`]s, and the [`Evolver`] builder/iterator.
+//! [`StopCondition`]s, and the [`Evolver`] builder/iterator.
 //!
 //! # The evolver as an iterator
 //!
@@ -129,10 +129,10 @@ impl<G: Genome> Generation<G> {
 
 /// A termination condition checked after every generation.
 ///
-/// Composable: the evolver stops as soon as *any* criterion returns `true`.
+/// Composable: the evolver stops as soon as *any* condition returns `true`.
 /// Implement this trait for custom stopping rules, or use
 /// [`Evolver::stop_when`] with a [`StopWhen`] closure.
-pub trait Criterion<G: Genome>: Send + Sync {
+pub trait StopCondition<G: Genome>: Send + Sync {
     /// Whether evolution must stop after `generation`.
     fn stop(&self, generation: &Generation<G>) -> bool;
 }
@@ -162,7 +162,7 @@ impl MaxGenerations {
     }
 }
 
-impl<G: Genome> Criterion<G> for MaxGenerations {
+impl<G: Genome> StopCondition<G> for MaxGenerations {
     fn stop(&self, generation: &Generation<G>) -> bool {
         generation.index() + 1 >= self.max
     }
@@ -188,7 +188,7 @@ impl FitnessTarget {
     }
 }
 
-impl<G: Genome> Criterion<G> for FitnessTarget {
+impl<G: Genome> StopCondition<G> for FitnessTarget {
     fn stop(&self, generation: &Generation<G>) -> bool {
         generation.best_fitness() >= self.target
     }
@@ -221,7 +221,7 @@ impl NoImprovement {
     }
 }
 
-impl<G: Genome> Criterion<G> for NoImprovement {
+impl<G: Genome> StopCondition<G> for NoImprovement {
     fn stop(&self, generation: &Generation<G>) -> bool {
         generation.stagnation() >= self.limit
     }
@@ -253,7 +253,7 @@ impl MaxEvaluations {
     }
 }
 
-impl<G: Genome> Criterion<G> for MaxEvaluations {
+impl<G: Genome> StopCondition<G> for MaxEvaluations {
     fn stop(&self, generation: &Generation<G>) -> bool {
         generation.evaluations() >= self.max
     }
@@ -264,7 +264,7 @@ impl<G: Genome> Criterion<G> for MaxEvaluations {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SolutionFound;
 
-impl<G: Genome> Criterion<G> for SolutionFound {
+impl<G: Genome> StopCondition<G> for SolutionFound {
     fn stop(&self, generation: &Generation<G>) -> bool {
         generation.has_solution()
     }
@@ -289,14 +289,14 @@ pub struct StopWhen<F> {
 }
 
 impl<F> StopWhen<F> {
-    /// Create a criterion from a predicate over generations.
+    /// Create a condition from a predicate over generations.
     #[must_use]
     pub const fn new(pred: F) -> Self {
         Self { pred }
     }
 }
 
-impl<G: Genome, F> Criterion<G> for StopWhen<F>
+impl<G: Genome, F> StopCondition<G> for StopWhen<F>
 where
     F: Fn(&Generation<G>) -> bool + Send + Sync,
 {
@@ -393,7 +393,7 @@ impl<G: Genome> RunResult<G> {
 /// - `crossover_rate` / `mutation_rate`: `1.0` (operators fire whenever
 ///   configured).
 /// - Elitism: `0`.
-/// - Termination: none — an evolver without a criterion runs forever; add
+/// - Termination: none — an evolver without a condition runs forever; add
 ///   one with [`Evolver::max_generations`], [`Evolver::stop_on_fitness`],
 ///   [`Evolver::stop_on_stagnation`], [`Evolver::stop_on_solution`] or
 ///   [`Evolver::stop_when`].
@@ -407,7 +407,7 @@ pub struct Evolver<G: Genome, F, R: Rng> {
     crossover_rate: f64,
     mutation_rate: f64,
     elitism: usize,
-    criteria: Vec<Box<dyn Criterion<G> + Send + Sync>>,
+    conditions: Vec<Box<dyn StopCondition<G> + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed repair hook; see `repair`
@@ -435,7 +435,7 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
             crossover_rate: 1.0,
             mutation_rate: 1.0,
             elitism: 0,
-            criteria: Vec::new(),
+            conditions: Vec::new(),
             solution_when: None,
             repair: None,
             best_ever: None,
@@ -554,14 +554,14 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
         self
     }
 
-    /// Add a termination criterion. The run stops as soon as any criterion
+    /// Add a termination condition. The run stops as soon as any condition
     /// fires.
     #[must_use]
-    pub fn stop_when<C>(mut self, criterion: C) -> Self
+    pub fn stop_when<C>(mut self, condition: C) -> Self
     where
-        C: Criterion<G> + Send + Sync + 'static,
+        C: StopCondition<G> + Send + Sync + 'static,
     {
-        self.criteria.push(Box::new(criterion));
+        self.conditions.push(Box::new(condition));
         self
     }
 
@@ -659,7 +659,7 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
         &mut self.population
     }
 
-    /// Whether the evolver has exhausted its criteria (or been exhausted
+    /// Whether the evolver has exhausted its conditions (or been exhausted
     /// by iteration).
     #[must_use]
     pub const fn is_finished(&self) -> bool {
@@ -757,7 +757,7 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
 
     /// Consume a finished population into a [`Generation`], updating
     /// best-ever / stagnation bookkeeping and checking termination
-    /// criteria.
+    /// conditions.
     fn finish_generation(&mut self, population: Population<G>) -> Generation<G> {
         let best = population.fittest().clone();
 
@@ -783,7 +783,7 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
         };
         self.index += 1;
 
-        if self.criteria.iter().any(|c| c.stop(&generation)) {
+        if self.conditions.iter().any(|c| c.stop(&generation)) {
             self.finished = true;
         }
 
@@ -829,14 +829,14 @@ where
 
     /// Run the genetic algorithm to completion and return the result.
     ///
-    /// Iterates until a criterion fires. The result carries the last
+    /// Iterates until a condition fires. The result carries the last
     /// generation, the best individual ever seen, the generation count,
     /// the fitness evaluations spent and the wall-clock duration.
     ///
     /// # Panics
     ///
     /// Never panics on its own, but loops forever if no termination
-    /// criterion was configured.
+    /// condition was configured.
     pub fn run(mut self) -> RunResult<G> {
         let started = self.started;
         let mut last: Option<Generation<G>> = None;
@@ -899,14 +899,14 @@ where
 
     /// Run the genetic algorithm to completion and return the result.
     ///
-    /// Iterates until a criterion fires, evaluating each generation's
+    /// Iterates until a condition fires, evaluating each generation's
     /// offspring in parallel (requires the `rayon` feature and a `Sync`
     /// fitness function).
     ///
     /// # Panics
     ///
     /// Never panics on its own, but loops forever if no termination
-    /// criterion was configured.
+    /// condition was configured.
     pub fn run(mut self) -> RunResult<G> {
         let started = self.started;
         let mut last: Option<Generation<G>> = None;
@@ -1070,7 +1070,7 @@ mod tests {
     }
 
     #[test]
-    fn stop_when_closure_criterion() {
+    fn stop_when_closure_condition() {
         let mut ev = evolver(1_000).stop_when(StopWhen::new(|generation: &Generation<Bits>| {
             generation.best_fitness() >= 19.0
         }));

@@ -56,8 +56,8 @@ use rand::SeedableRng;
 use rand::seq::SliceRandom;
 
 use crate::evolve::{
-    Criterion, Evolver, FitnessTarget, Generation, MaxGenerations, NoImprovement, RunResult,
-    SolutionFound,
+    Evolver, FitnessTarget, Generation, MaxGenerations, NoImprovement, RunResult, SolutionFound,
+    StopCondition,
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
@@ -476,7 +476,7 @@ impl<G: Genome, R: Rng> Migrator<G, R> for MetaMigration<G, R> {
 /// The island model is an [`Iterator`] of merged [`Generation`]s: generation
 /// 0 is the initial split, every later generation shows *all* islands after
 /// one synchronized step (post-migration when a round was due). Termination
-/// criteria see the merged view, so [`max_generations`](Self::max_generations)
+/// conditions see the merged view, so [`max_generations`](Self::max_generations)
 /// counts synchronized generations across all islands.
 pub struct Islands<G: Genome, F, R: Rng + SeedableRng> {
     evolvers: Vec<Evolver<G, F, R>>,
@@ -484,7 +484,7 @@ pub struct Islands<G: Genome, F, R: Rng + SeedableRng> {
     migration_period: usize,
     /// Master RNG, kept for migration draws (the islands have their own).
     rng: R,
-    criteria: Vec<Box<dyn Criterion<G> + Send + Sync>>,
+    conditions: Vec<Box<dyn StopCondition<G> + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     best_ever: Option<Individual<G>>,
@@ -529,7 +529,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
             migrator: None,
             migration_period: DEFAULT_MIGRATION_PERIOD,
             rng,
-            criteria: Vec::new(),
+            conditions: Vec::new(),
             solution_when: None,
             best_ever: None,
             stagnation: 0,
@@ -588,15 +588,15 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
         self
     }
 
-    /// Add a termination criterion, checked against the **merged**
+    /// Add a termination condition, checked against the **merged**
     /// generation after every synchronized step. The run stops as soon as
-    /// any criterion fires.
+    /// any condition fires.
     #[must_use]
-    pub fn stop_when<C>(mut self, criterion: C) -> Self
+    pub fn stop_when<C>(mut self, condition: C) -> Self
     where
-        C: Criterion<G> + Send + Sync + 'static,
+        C: StopCondition<G> + Send + Sync + 'static,
     {
-        self.criteria.push(Box::new(criterion));
+        self.conditions.push(Box::new(condition));
         self
     }
 
@@ -642,7 +642,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
         &self.evolvers
     }
 
-    /// Whether the termination criteria have been exhausted.
+    /// Whether the termination conditions have been exhausted.
     #[must_use]
     pub const fn is_finished(&self) -> bool {
         self.finished
@@ -650,7 +650,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
 
     /// Merge the islands' current populations into one [`Generation`],
     /// updating best-ever / stagnation bookkeeping and checking the
-    /// termination criteria.
+    /// termination conditions.
     fn merged_generation(&mut self) -> Generation<G> {
         let mut individuals =
             Vec::with_capacity(self.evolvers.iter().map(|ev| ev.population().len()).sum());
@@ -684,7 +684,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
         );
         self.index += 1;
 
-        if self.criteria.iter().any(|c| c.stop(&generation)) {
+        if self.conditions.iter().any(|c| c.stop(&generation)) {
             self.finished = true;
         }
         generation
@@ -734,7 +734,7 @@ where
 
     /// Run the island model to completion and return the result.
     ///
-    /// Iterates until a criterion fires. The result carries the last merged
+    /// Iterates until a condition fires. The result carries the last merged
     /// generation, the best individual ever seen across all islands, the
     /// generation count, the fitness evaluations spent across all islands
     /// and the wall-clock duration.
@@ -742,7 +742,7 @@ where
     /// # Panics
     ///
     /// Never panics on its own, but loops forever if no termination
-    /// criterion was configured.
+    /// condition was configured.
     pub fn run(mut self) -> RunResult<G> {
         let started = self.started;
         let mut last: Option<Generation<G>> = None;
@@ -800,7 +800,7 @@ where
     /// # Panics
     ///
     /// Never panics on its own, but loops forever if no termination
-    /// criterion was configured.
+    /// condition was configured.
     pub fn run(mut self) -> RunResult<G> {
         let started = self.started;
         let mut last: Option<Generation<G>> = None;

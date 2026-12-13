@@ -44,7 +44,7 @@
 //!   SBX) and mutation (bit-flip, swap, shuffle, inversion, Gaussian,
 //!   polynomial, random redraw).
 //! - [`Evolver`]: a fluent builder *and* an [`Iterator`] of
-//!   [`Generation`]s, with composable termination [`Criterion`]s.
+//!   [`Generation`]s, with composable termination [`StopCondition`]s.
 //! - [`SteadyStateEvolver`]: the steady-state engine — breeds one small
 //!   family per step and replaces only the worst members of the
 //!   population, instead of whole generations.
@@ -111,8 +111,8 @@ pub mod steady_state;
 pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::evolve::{
-    Criterion, Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
-    RunResult, SolutionFound, StopWhen,
+    Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement, RunResult,
+    SolutionFound, StopCondition, StopWhen,
 };
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
@@ -177,8 +177,8 @@ pub mod prelude {
     pub use crate::converge::{AdaptiveRates, average_hamming_distance};
     pub use crate::encoding::{Bits, Floats, Permutation};
     pub use crate::evolve::{
-        Criterion, Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations,
-        NoImprovement, RunResult, SolutionFound, StopWhen,
+        Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
+        RunResult, SolutionFound, StopCondition, StopWhen,
     };
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};

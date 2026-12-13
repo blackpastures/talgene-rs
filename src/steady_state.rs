@@ -37,8 +37,8 @@
 use rand::Rng;
 
 use crate::evolve::{
-    Criterion, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement, RunResult,
-    SolutionFound,
+    FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement, RunResult,
+    SolutionFound, StopCondition,
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
@@ -61,7 +61,7 @@ enum Replacement {
 /// replace only the worst members of the population.
 ///
 /// The API mirrors [`Evolver`](crate::Evolver) — same selectors,
-/// crossovers, mutators, criteria and builders — so switching between the
+/// crossovers, mutators, conditions and builders — so switching between the
 /// two is usually a one-word change. The behavioural differences:
 ///
 /// - one step breeds exactly one family (a selected pair; without a
@@ -87,7 +87,7 @@ enum Replacement {
 /// [`stop_on_stagnation`](Self::stop_on_stagnation),
 /// [`stop_on_evaluations`](Self::stop_on_evaluations),
 /// [`stop_on_solution`](Self::stop_on_solution) or
-/// [`stop_when`](Self::stop_when). Without a criterion the run loops
+/// [`stop_when`](Self::stop_when). Without a condition the run loops
 /// forever.
 ///
 /// # Reference parity notes
@@ -111,7 +111,7 @@ enum Replacement {
 /// - **Run configuration.** The reference `RunConfig` switches
 ///   (`shuffle`, `only_the_best`, `correction`, `parallel`, fixed
 ///   `epochs`) are not reproduced: termination is the composable
-///   [`Criterion`] list shared with [`Evolver`](crate::Evolver), genome
+///   [`StopCondition`] list shared with [`Evolver`](crate::Evolver), genome
 ///   repair is the [`repair`](Self::repair) hook, and the reference's
 ///   worst-slot `heapq.nsmallest` ordering becomes a deterministic
 ///   `total_cmp` sort with index tie-breaks.
@@ -126,7 +126,7 @@ pub struct SteadyStateEvolver<G: Genome, F, R: Rng> {
     mutation_rate: f64,
     replace_size: usize,
     replacement: Replacement,
-    criteria: Vec<Box<dyn Criterion<G> + Send + Sync>>,
+    conditions: Vec<Box<dyn StopCondition<G> + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed repair hook; see `repair`
@@ -155,7 +155,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
             mutation_rate: 1.0,
             replace_size: 2,
             replacement: Replacement::Worst,
-            criteria: Vec::new(),
+            conditions: Vec::new(),
             solution_when: None,
             repair: None,
             best_ever: None,
@@ -372,14 +372,14 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
         self.stop_when(MaxEvaluations::new(max))
     }
 
-    /// Add a termination criterion. The run stops as soon as any criterion
+    /// Add a termination condition. The run stops as soon as any condition
     /// returns `true`.
     #[must_use]
-    pub fn stop_when<C>(mut self, criterion: C) -> Self
+    pub fn stop_when<C>(mut self, condition: C) -> Self
     where
-        C: Criterion<G> + Send + Sync + 'static,
+        C: StopCondition<G> + Send + Sync + 'static,
     {
-        self.criteria.push(Box::new(criterion));
+        self.conditions.push(Box::new(condition));
         self
     }
 
@@ -434,7 +434,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
         self.index
     }
 
-    /// Whether the evolver has exhausted its criteria (or been exhausted
+    /// Whether the evolver has exhausted its conditions (or been exhausted
     /// by iteration).
     #[must_use]
     pub const fn is_finished(&self) -> bool {
@@ -548,7 +548,7 @@ where
         );
         self.index += 1;
 
-        if self.criteria.iter().any(|c| c.stop(&generation)) {
+        if self.conditions.iter().any(|c| c.stop(&generation)) {
             self.finished = true;
         }
 
@@ -567,14 +567,14 @@ where
 
     /// Run the steady-state algorithm to completion and return the result.
     ///
-    /// Iterates until a criterion fires. The result carries the last
+    /// Iterates until a condition fires. The result carries the last
     /// snapshot, the best individual ever seen, the step count, the
     /// fitness evaluations spent and the wall-clock duration.
     ///
     /// # Panics
     ///
     /// Never panics on its own, but loops forever if no termination
-    /// criterion was configured.
+    /// condition was configured.
     pub fn run(mut self) -> RunResult<G> {
         let started = self.started;
         let mut last: Option<Generation<G>> = None;
@@ -899,7 +899,7 @@ mod tests {
     }
 
     #[test]
-    fn iterator_terminates_on_criterion() {
+    fn iterator_terminates_on_condition() {
         let mut e = evolver(4);
         let mut count = 0;
         while e.next().is_some() {

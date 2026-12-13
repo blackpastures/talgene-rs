@@ -26,7 +26,7 @@ assert_eq!(result.best().fitness(), 24.0);
 ## Features
 
 - **Ergonomic**: a fluent builder (`Evolver`) that is *also* an `Iterator` of
-  generations, with composable termination criteria.
+  generations, with composable termination conditions.
 - **Full operator set**: 9 selection, 12 crossover and 7 mutation operators out
   of the box, plus meta-operators that pick among several at random.
 - **Three encodings**: `Bits` (binary), `Permutation` (ordering problems such
@@ -61,8 +61,8 @@ rand = "0.9"
   redraws (`Redraw`, driven by the opt-in `Repairable` capability); a custom
   `Mutator` covers anything else.
 - **Evolver** — drives selection → recombination → mutation → evaluation each
-  generation, tracks the best individual ever seen, and stops when any of its
-  criteria fires.
+  generation, tracks the best individual ever seen, and stops when any
+  termination condition fires.
 
 ```text
 Evolver::random(size, init, fitness, rng)   // builder …
@@ -78,8 +78,8 @@ Without `.cross(..)`, offspring are mutated clones of a single parent; without
 Prefer trickle-over churn to whole-generation swaps? `SteadyStateEvolver` is the
 steady-state engine: each step breeds one small family and replaces only the
 least-fit members of the population (or the fittest / random ones). Its builder,
-operators and criteria mirror `Evolver`'s, so switching between the two is
-usually a one-word change.
+operators and termination conditions mirror `Evolver`'s, so switching between
+the two is usually a one-word change.
 
 Running several populations at once? `Islands` evolves independent `Evolver`s
 in lockstep and periodically exchanges their best individuals through a
@@ -172,8 +172,9 @@ Several objectives? Two ways forward:
   `MultiObjectiveEvolver` carries a *vector* objective
   (`Individual<G, Vec<f64>>`) and preserves the **Pareto front** of parents and
   offspring each generation instead of ranking by one number. Its builder,
-  criteria and `Iterator` interface mirror `Evolver`'s; selection uses a
-  `VectorSelector` (`ParetoTournament`, `ParetoFront`) instead of a `Selector`.
+  termination conditions and `Iterator` interface mirror `Evolver`'s; selection
+  uses a `VectorSelector` (`ParetoTournament`, `ParetoFront`) instead of a
+  `Selector`.
 
 ```rust
 use talgene::prelude::*;

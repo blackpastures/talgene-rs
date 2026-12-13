@@ -359,7 +359,7 @@ impl<G: Genome> VectorGeneration<G> {
 /// A termination condition for [`MultiObjectiveEvolver`], checked after every
 /// generation.
 ///
-/// The vector-objective counterpart of [`Criterion`](crate::evolve::Criterion).
+/// The vector-objective counterpart of [`StopCondition`](crate::evolve::StopCondition).
 /// Composable: the run stops as soon as any criterion returns `true`.
 pub trait VectorCriterion<G: Genome>: Send + Sync {
     /// Whether evolution must stop after `generation`.
