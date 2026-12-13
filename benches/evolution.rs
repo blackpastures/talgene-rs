@@ -85,7 +85,7 @@ fn bench_islands(c: &mut Criterion) {
                     .mutate(BitFlip)
                     .elitism(1)
             })
-            .migration(ClockwiseMigration::new(0.95))
+            .migration(Clockwise::new(0.95))
             .migration_period(5)
             .max_generations(60)
             .run();

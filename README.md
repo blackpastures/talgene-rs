@@ -83,8 +83,8 @@ the two is usually a one-word change.
 
 Running several populations at once? `Islands` evolves independent `Evolver`s
 in lockstep and periodically exchanges their best individuals through a
-`Migrator` — `ClockwiseMigration`, `FullyConnectedMigration`,
-`HypercubeMigration`, `RandomGraphMigration`, `StarConnectedMigration` or your
+`Migrator` — `Clockwise`, `FullyConnected`,
+`Hypercube`, `RandomGraph`, `Star` or your
 own, mixable with `MetaMigration`. To keep a run from stagnating, steer the
 crossover/mutation rates from population diversity with `AdaptiveRates` and
 `average_hamming_distance` (see `talgene::converge`).
