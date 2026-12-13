@@ -66,7 +66,7 @@
 //!   objectives genuinely conflict, carry a *vector* objective
 //!   (`Individual<G, Vec<f64>>`) and let [`MultiObjectiveEvolver`] preserve the
 //!   **Pareto front** instead of scalarizing — with [`ParetoTournament`] and
-//!   [`ParetoFront`] selectors plus [`dominates`](multiobjective::dominates) /
+//!   [`FrontSelector`] selectors plus [`dominates`](multiobjective::dominates) /
 //!   [`pareto_front`](multiobjective::pareto_front) utilities.
 //!
 //! ## Encodings
@@ -121,7 +121,7 @@ pub use crate::island::{
     MetaMigration, Migrator, RandomGraphMigration, RandomMigration, StarConnectedMigration,
 };
 pub use crate::multiobjective::{
-    MaxVectorEvaluations, MaxVectorGenerations, MultiObjectiveEvolver, ParetoFront,
+    FrontSelector, MaxVectorEvaluations, MaxVectorGenerations, MultiObjectiveEvolver,
     ParetoTournament, VectorCriterion, VectorGeneration, VectorRunResult, VectorSelector,
     VectorStopWhen,
 };
@@ -188,7 +188,7 @@ pub mod prelude {
     };
     pub use crate::minimize;
     pub use crate::multiobjective::{
-        MaxVectorEvaluations, MaxVectorGenerations, MultiObjectiveEvolver, ParetoFront,
+        FrontSelector, MaxVectorEvaluations, MaxVectorGenerations, MultiObjectiveEvolver,
         ParetoTournament, VectorCriterion, VectorGeneration, VectorRunResult, VectorSelector,
         VectorStopWhen,
     };

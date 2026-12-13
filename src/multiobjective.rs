@@ -51,7 +51,7 @@
 //!
 //! [`VectorSelector`] is the multi-objective counterpart of
 //! [`Selector`](crate::operators::Selector): it returns one parent ranked by
-//! dominance. [`ParetoTournament`] and [`ParetoFront`] are the built-ins.
+//! dominance. [`ParetoTournament`] and [`FrontSelector`] are the built-ins.
 //!
 //! # Reference parity notes
 //!
@@ -62,7 +62,7 @@
 //! - **Selectors return one parent.** The reference `ParetoFrontSelector` is a
 //!   *population-level* operator (it returns the whole next generation: every
 //!   front member plus stochastically sampled extras). Talgene's selectors all
-//!   return a single parent, so [`ParetoFront`] is the natural single-parent
+//!   return a single parent, so [`FrontSelector`] is the natural single-parent
 //!   analogue: a uniform pick from the current front.
 //! - **Pareto-front elitism by default.** The reference `MultiObjectiveGA`
 //!   accepts all offspring each generation (`update_population` with
@@ -268,9 +268,9 @@ impl<G: Genome, R: Rng> VectorSelector<G, R> for ParetoTournament {
 /// front. When every individual is non-dominated this is exactly uniform
 /// [`Random`](crate::operators::Random) selection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ParetoFront;
+pub struct FrontSelector;
 
-impl<G: Genome, R: Rng> VectorSelector<G, R> for ParetoFront {
+impl<G: Genome, R: Rng> VectorSelector<G, R> for FrontSelector {
     fn select<'a>(
         &self,
         population: &'a Population<G, Vec<f64>>,
@@ -1096,10 +1096,10 @@ mod tests {
     }
 
     #[test]
-    fn pareto_front_selector_picks_a_front_member() {
+    fn front_selector_picks_a_front_member() {
         let pop = mixed_pop();
         let mut rng = StdRng::seed_from_u64(2);
-        let sel = ParetoFront;
+        let sel = FrontSelector;
         for _ in 0..64 {
             let picked = sel.select(&pop, &mut rng);
             assert!(is_front_member(picked.objective()));
