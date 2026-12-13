@@ -92,6 +92,46 @@ fn bench_islands(c: &mut Criterion) {
     });
 }
 
+/// Native multi-objective run: two conflicting objectives over a bitset.
+/// Every generation recomputes the Pareto front of parents + offspring
+/// (quadratic in the pool size), which dominates the cost here. Compared
+/// across the two built-in `VectorSelector`s.
+fn bench_multiobjective(c: &mut Criterion) {
+    let objectives = |g: &Bits| vec![g.count_ones() as f64, (g.len() - g.count_ones()) as f64];
+    c.bench_function("multiobjective_16bit_pop64_pareto_tournament", |b| {
+        b.iter(|| {
+            let result = MultiObjectiveEvolver::random(
+                64,
+                |rng| Bits::random(16, rng),
+                black_box(&objectives),
+                StdRng::seed_from_u64(7),
+            )
+            .select(ParetoTournament::new(3))
+            .cross(SinglePoint)
+            .mutate(BitFlip)
+            .max_generations(60)
+            .run();
+            black_box(result.front().len())
+        });
+    });
+    c.bench_function("multiobjective_16bit_pop32_pareto_front", |b| {
+        b.iter(|| {
+            let result = MultiObjectiveEvolver::random(
+                32,
+                |rng| Bits::random(16, rng),
+                black_box(&objectives),
+                StdRng::seed_from_u64(7),
+            )
+            .select(ParetoFront)
+            .cross(SinglePoint)
+            .mutate(BitFlip)
+            .max_generations(60)
+            .run();
+            black_box(result.front().len())
+        });
+    });
+}
+
 fn criterion_bench(c: &mut Criterion) {
     bench_onemax(c, "onemax_24bit_pop64", 24, 64, 100);
     bench_onemax(c, "onemax_64bit_pop128", 64, 128, 60);
@@ -99,6 +139,7 @@ fn criterion_bench(c: &mut Criterion) {
     bench_onemax_with_selector(c, "onemax_24bit_roulette", Roulette);
     bench_onemax_with_selector(c, "onemax_24bit_stochastic_universal", StochasticUniversal);
     bench_islands(c);
+    bench_multiobjective(c);
 }
 
 criterion_group!(benches, criterion_bench);

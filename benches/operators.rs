@@ -180,12 +180,70 @@ fn bench_diversity(c: &mut Criterion) {
     group.finish();
 }
 
+/// A vector-objective population: two conflicting objectives over random
+/// bitsets, the shape `MultiObjectiveEvolver` works with.
+fn vector_population(size: usize, len: usize) -> Population<Bits, Vec<f64>> {
+    let mut rng = StdRng::seed_from_u64(10);
+    Population::random(
+        size,
+        |rng| Bits::random(len, rng),
+        &|g: &Bits| vec![g.count_ones() as f64, (g.len() - g.count_ones()) as f64],
+        &mut rng,
+    )
+}
+
+fn bench_pareto(c: &mut Criterion) {
+    // Worst case for the O(n^2) front scan: strictly conflicting objectives,
+    // so *every* point stays on the front and no dominance check short-circuits.
+    let all_on_front: Vec<Vec<f64>> = (0..128)
+        .map(|i| vec![f64::from(i), f64::from(127 - i)])
+        .collect();
+    let mut group = c.benchmark_group("pareto");
+    for n in [32, 128] {
+        let objectives: Vec<Vec<f64>> = all_on_front[..n].to_vec();
+        group.bench_function(format!("front_indices_2obj_n{n}"), |b| {
+            b.iter(|| {
+                black_box(talgene::multiobjective::pareto_front_indices(black_box(
+                    &objectives,
+                )))
+            });
+        });
+    }
+    group.finish();
+
+    let population = vector_population(64, 32);
+    let tournament = ParetoTournament::new(3);
+    c.bench_function("selection/pareto_tournament3_pop64", |b| {
+        b.iter(|| {
+            let mut rng = StdRng::seed_from_u64(11);
+            let mut sum = 0.0f64;
+            for _ in 0..OPS {
+                let chosen = tournament.select(black_box(&population), &mut rng);
+                sum += chosen.objective()[0];
+            }
+            black_box(sum)
+        });
+    });
+    c.bench_function("selection/pareto_front_pop64", |b| {
+        b.iter(|| {
+            let mut rng = StdRng::seed_from_u64(11);
+            let mut sum = 0.0f64;
+            for _ in 0..OPS {
+                let chosen = ParetoFront.select(black_box(&population), &mut rng);
+                sum += chosen.objective()[0];
+            }
+            black_box(sum)
+        });
+    });
+}
+
 fn criterion_bench(c: &mut Criterion) {
     bench_selection(c);
     bench_crossover_bits(c);
     bench_crossover_permutation(c);
     bench_mutation(c);
     bench_diversity(c);
+    bench_pareto(c);
 }
 
 criterion_group!(benches, criterion_bench);

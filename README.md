@@ -27,7 +27,7 @@ assert_eq!(result.best().fitness(), 24.0);
 
 - **Ergonomic**: a fluent builder (`Evolver`) that is *also* an `Iterator` of
   generations, with composable termination criteria.
-- **Full operator set**: 7 selection, 6 crossover and 5 mutation operators out
+- **Full operator set**: 9 selection, 12 crossover and 7 mutation operators out
   of the box, plus meta-operators that pick among several at random.
 - **Three encodings**: `Bits` (binary), `Permutation` (ordering problems such
   as TSP), `Floats` (continuous). Custom genomes implement small capability
@@ -81,6 +81,14 @@ least-fit members of the population (or the fittest / random ones). Its builder,
 operators and criteria mirror `Evolver`'s, so switching between the two is
 usually a one-word change.
 
+Running several populations at once? `Islands` evolves independent `Evolver`s
+in lockstep and periodically exchanges their best individuals through a
+`Migrator` — `ClockwiseMigration`, `FullyConnectedMigration`,
+`HypercubeMigration`, `RandomGraphMigration`, `StarConnectedMigration` or your
+own, mixable with `MetaMigration`. To keep a run from stagnating, steer the
+crossover/mutation rates from population diversity with `AdaptiveRates` and
+`average_hamming_distance` (see `talgene::converge`).
+
 Talgene always **maximizes** fitness. For minimization objectives, negate them
 with `minimize(cost)`.
 
@@ -95,8 +103,10 @@ with `minimize(cost)`.
 | `Roulette` | fitness-proportionate, weights auto-shifted positive |
 | `Truncation::new(k)` | uniform pick among the `k` fittest |
 | `LinearRank::new(high, low)` | probability linear in fitness *rank* — robust to scaling |
+| `ExponentialRank::new(c_base)` | rank probability decays as `c_base^rank` — scale-free, tunable pressure |
 | `StochasticUniversal` | one-pointer stochastic universal sampling |
 | `Boltzmann::new(temperature)` | `exp((f - f_max) / T)` weighting; low T exploits the fittest |
+| `Neighborhood::new(n_nearest)` | fittest among the geometric nearest neighbours (scaled gene space) |
 
 ### Crossover
 
@@ -105,13 +115,19 @@ with `minimize(cost)`.
 | `SinglePoint` | any `Seq` | swap tails after a random pivot |
 | `MultiPoint::new(points)` | any `Seq` | alternate segments at several cuts |
 | `Uniform` | any `Seq` | each gene from either parent, 50/50 |
+| `HalfUniform` | any `Seq` | swap exactly half of the differing positions |
 | `OrderCross` | `Permutation` | order crossover (OX1) |
 | `PartialMatched` | `Permutation` | partially mapped crossover (PMX) |
+| `Cycle` | `Permutation` | cycle crossover (CX) — preserves positional information |
 | `PositionBased::new(count)` | `Permutation` | keep `count` positions, refill in parent order |
+| `PrefixOrder` | `Permutation` | prefix-order crossover (POX/DPX) |
+| `Arithmetic::new(lower, upper)` | `Seq<Gene = f64>` | convex combination of the parents' genes (α drawn per call) |
+| `Blend::new(lower, upper, p_alpha)` | `Seq<Gene = f64>` | BLX-α: uniform draws from the extended parent interval |
+| `SimulatedBinary::new(lower, upper, eta)` | `Seq<Gene = f64>` | SBX: shared spread distribution per gene pair |
 
-> Segment-swapping crossovers (`SinglePoint`, `MultiPoint`, `Uniform`) are not
-> valid for `Permutation` genomes — use the order-based operators for ordering
-> problems.
+> Segment-swapping crossovers (`SinglePoint`, `MultiPoint`, `Uniform`,
+> `HalfUniform`) are not valid for `Permutation` genomes — use the order-based
+> operators for ordering problems.
 
 ### Mutation
 
@@ -122,6 +138,8 @@ with `minimize(cost)`.
 | `Shuffle::new(fraction)` | any `Seq` | shuffles a segment covering `fraction` of the genome |
 | `Inversion` | any `Seq` | reverses a random segment |
 | `Gaussian::new(sigma)` | any `Seq` | adds `N(0, sigma)` noise to every gene |
+| `Polynomial::new(lower, upper, eta)` | `Seq<Gene = f64>` | polynomial perturbation of one gene, clamped into bounds |
+| `Redraw` | `Repairable` | replaces one random gene with a fresh random value |
 
 ### Meta-operators
 

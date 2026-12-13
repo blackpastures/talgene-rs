@@ -59,6 +59,25 @@
 //! trait is the extension point), then pass it to
 //! [`Evolver::mutate`](crate::Evolver::mutate) or bundle it with the
 //! built-ins via [`MetaMutation`].
+//!
+//! # Reference parity notes
+//!
+//! Ported from `PyGenAlgo`'s crossover, mutation and selection operators, with
+//! two structural divergences:
+//!
+//! - **Operators are stateless; probabilities live on the evolver.** The
+//!   reference gives every crossover and mutator its own `probability` and
+//!   self-gates each application; talgene's operators are pure values, and
+//!   the engine's `crossover_rate` / `mutation_rate` gate every draw
+//!   instead. To gate an operator inside a composition (a meta-operator or
+//!   a custom parent loop), wrap it in a stateful operator that draws its
+//!   own coin.
+//! - **No per-run stats dictionary.** The reference engine threads a
+//!   mutable stats dict through the run (population mean / std fitness,
+//!   the probabilities operators fired at); talgene generations carry the
+//!   population plus best-ever and evaluation counts, and any further
+//!   statistic is computed on demand from `generation.population()` — no
+//!   hidden mutable state.
 
 mod crossover;
 mod mutation;
