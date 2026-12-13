@@ -62,6 +62,12 @@
 //!   [`WeightedSum`](scalarize::WeightedSum)) or constraint penalties
 //!   ([`penalize`](scalarize::penalize)) into the single fitness an
 //!   [`Evolver`] maximizes.
+//! - **Native multi-objective** ([Pareto evolution](multiobjective)): when the
+//!   objectives genuinely conflict, carry a *vector* objective
+//!   (`Individual<G, Vec<f64>>`) and let [`MultiObjectiveEvolver`] preserve the
+//!   **Pareto front** instead of scalarizing — with [`ParetoTournament`] and
+//!   [`ParetoFront`] selectors plus [`dominates`](multiobjective::dominates) /
+//!   [`pareto_front`](multiobjective::pareto_front) utilities.
 //!
 //! ## Encodings
 //!
@@ -97,6 +103,7 @@ pub mod evolve;
 pub mod genome;
 pub mod individual;
 pub mod island;
+pub mod multiobjective;
 pub mod operators;
 pub mod scalarize;
 pub mod steady_state;
@@ -112,6 +119,11 @@ pub use crate::individual::{Individual, Population};
 pub use crate::island::{
     ClockwiseMigration, FullyConnectedMigration, HypercubeMigration, Island, Islands,
     MetaMigration, Migrator, RandomGraphMigration, RandomMigration, StarConnectedMigration,
+};
+pub use crate::multiobjective::{
+    MaxVectorEvaluations, MaxVectorGenerations, MultiObjectiveEvolver, ParetoFront,
+    ParetoTournament, VectorCriterion, VectorGeneration, VectorRunResult, VectorSelector,
+    VectorStopWhen,
 };
 pub use crate::operators::{
     Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
@@ -175,6 +187,11 @@ pub mod prelude {
         Migrator, RandomGraphMigration, RandomMigration, StarConnectedMigration,
     };
     pub use crate::minimize;
+    pub use crate::multiobjective::{
+        MaxVectorEvaluations, MaxVectorGenerations, MultiObjectiveEvolver, ParetoFront,
+        ParetoTournament, VectorCriterion, VectorGeneration, VectorRunResult, VectorSelector,
+        VectorStopWhen,
+    };
     pub use crate::operators::{
         Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
         HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint,

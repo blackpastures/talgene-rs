@@ -142,6 +142,50 @@ for generation in evolver {
 }
 ```
 
+## Multi-objective evolution
+
+Several objectives? Two ways forward:
+
+- **Scalarize** — fold the objectives (and any constraint penalties) into one
+  fitness with `weighted_sum`, `WeightedSum` or `penalize`
+  (`talgene::scalarize`) and run the ordinary `Evolver`. Right when a single
+  compromise solution is enough.
+- **Keep the trade-off surface** — when the objectives genuinely conflict,
+  `MultiObjectiveEvolver` carries a *vector* objective
+  (`Individual<G, Vec<f64>>`) and preserves the **Pareto front** of parents and
+  offspring each generation instead of ranking by one number. Its builder,
+  criteria and `Iterator` interface mirror `Evolver`'s; selection uses a
+  `VectorSelector` (`ParetoTournament`, `ParetoFront`) instead of a `Selector`.
+
+```rust
+use talgene::prelude::*;
+use rand::rngs::StdRng;
+use rand::SeedableRng;
+
+// Two conflicting objectives: reward the set bits and the zero bits.
+let objectives = |g: &Bits| vec![g.count_ones() as f64, (g.len() - g.count_ones()) as f64];
+
+let result = MultiObjectiveEvolver::random(
+    32,
+    |rng| Bits::random(16, rng),
+    objectives,
+    StdRng::seed_from_u64(7),
+)
+.select(ParetoTournament::new(3))
+.cross(SinglePoint)
+.mutate(BitFlip)
+.max_generations(50)
+.run();
+
+// The run ends with the Pareto front of non-dominated solutions.
+for ind in result.front() {
+    println!("objectives: {:?}", ind.objective());
+}
+```
+
+Standalone Pareto helpers — `dominates`, `pareto_front`, `pareto_front_indices`
+and `pareto_front_of` — are public for custom engines and analysis.
+
 ## Feature flags
 
 - **`rayon`** — evaluates each generation's offspring in parallel and enables

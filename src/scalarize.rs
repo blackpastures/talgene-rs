@@ -2,9 +2,12 @@
 //! constraint penalties — into the single `fitness` a [`Evolver`](crate::Evolver)
 //! maximizes.
 //!
-//! Talgene has no native Pareto machinery; instead it treats *multi-objective*
-//! and *constrained* problems as ordinary single-objective ones by combining
-//! the criteria up front. Two standard combinations are provided:
+//! Scalarization is one way to handle *multi-objective* problems: combine the
+//! criteria up front into a single fitness and run an ordinary single-objective
+//! [`Evolver`](crate::Evolver). When the objectives genuinely conflict and you
+//! want the whole trade-off surface instead of one compromise, reach for the
+//! native Pareto machinery in [`crate::multiobjective`] instead. Two standard
+//! scalarization combinations are provided:
 //!
 //! - [`weighted_sum`] — a weighted linear combination of several objectives.
 //! - [`penalize`] — subtracts a weight times a violation score from an

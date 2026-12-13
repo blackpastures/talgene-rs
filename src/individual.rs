@@ -6,37 +6,47 @@ use rand::Rng;
 
 use crate::genome::Genome;
 
-/// A genome paired with its evaluated fitness.
+/// A genome paired with its evaluated objective.
 ///
-/// Fitness is computed **once** (at construction or evaluation) and cached:
-/// selection, elitism and comparisons never re-evaluate the fitness
-/// function. Higher fitness is always better — for minimization problems,
-/// negate the objective (see [`crate::minimize`]).
+/// The objective type `O` defaults to `f64` — the scalar, single-objective
+/// case talgene has always had. Pass a vector type (e.g. `Vec<f64>`) to carry
+/// several objectives for native multi-objective search (see
+/// [`crate::multiobjective`]).
 ///
-/// [`Ord`] is derived from fitness (descending: the fittest sorts last in
-/// ascending order, i.e. `sort()` puts the best individual at the end).
-/// `NaN` fitnesses compare as equal.
+/// The objective is computed **once** (at construction or evaluation) and
+/// cached: selection, elitism and comparisons never re-evaluate the objective
+/// function.
+///
+/// For the scalar case (`O = f64`) higher is always better — for minimization
+/// problems, negate the objective (see [`crate::minimize`]) — and [`Ord`] is
+/// derived from it (descending: the fittest sorts last in ascending order,
+/// i.e. `sort()` puts the best individual at the end). `NaN` objectives
+/// compare as equal. Vector objectives have no total order; use the Pareto
+/// utilities instead.
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Individual<G: Genome> {
+pub struct Individual<G: Genome, O = f64> {
     genome: G,
-    fitness: f64,
+    objective: O,
 }
 
-impl<G: Genome> Individual<G> {
-    /// Pair a genome with a pre-computed fitness value.
+impl<G: Genome, O> Individual<G, O> {
+    /// Pair a genome with a pre-computed objective value.
     #[must_use]
-    pub fn new(genome: G, fitness: f64) -> Self {
-        Self { genome, fitness }
+    pub fn new(genome: G, objective: O) -> Self {
+        Self { genome, objective }
     }
 
-    /// Evaluate `genome` with the fitness function `f` and pair the two.
+    /// Evaluate `genome` with the objective function `f` and pair the two.
+    ///
+    /// Generic over the objective type: `f` returns `f64` for the scalar
+    /// case and, e.g., `Vec<f64>` for multi-objective search.
     pub fn evaluate<F>(genome: G, f: &F) -> Self
     where
-        F: Fn(&G) -> f64,
+        F: Fn(&G) -> O,
     {
-        let fitness = f(&genome);
-        Self::new(genome, fitness)
+        let objective = f(&genome);
+        Self::new(genome, objective)
     }
 
     /// The genome.
@@ -51,69 +61,86 @@ impl<G: Genome> Individual<G> {
         self.genome
     }
 
-    /// The cached fitness value (higher is better).
+    /// The cached objective value(s).
+    #[must_use]
+    pub fn objective(&self) -> &O {
+        &self.objective
+    }
+}
+
+impl<G: Genome> Individual<G, f64> {
+    /// The cached scalar fitness (higher is better).
+    ///
+    /// Scalar-only sugar over [`objective`](Self::objective) for the default
+    /// `O = f64` case.
     #[must_use]
     pub fn fitness(&self) -> f64 {
-        self.fitness
+        self.objective
     }
 }
 
-impl<G: Genome> PartialEq for Individual<G> {
+impl<G: Genome> PartialEq for Individual<G, f64> {
     fn eq(&self, other: &Self) -> bool {
-        self.fitness == other.fitness
+        self.objective == other.objective
     }
 }
 
-impl<G: Genome> Eq for Individual<G> {}
+impl<G: Genome> Eq for Individual<G, f64> {}
 
-impl<G: Genome> PartialOrd for Individual<G> {
+impl<G: Genome> PartialOrd for Individual<G, f64> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl<G: Genome> Ord for Individual<G> {
+impl<G: Genome> Ord for Individual<G, f64> {
     fn cmp(&self, other: &Self) -> Ordering {
         // `NaN` is treated as equal to everything: a broken fitness
         // function must not panic the GA loop.
-        self.fitness
-            .partial_cmp(&other.fitness)
+        self.objective
+            .partial_cmp(&other.objective)
             .unwrap_or(Ordering::Equal)
     }
 }
 
 /// An evaluated population: a non-empty collection of [`Individual`]s.
 ///
-/// Populations are created either from pre-evaluated individuals
-/// ([`Self::new`]), randomly with an initializer and a fitness function
-/// ([`Self::random`]), or by batch-evaluating genomes
-/// ([`Self::evaluate`], or `Self::evaluate_par` in parallel with the
-/// `rayon` feature).
+/// The objective type `O` defaults to `f64` (the scalar case). Populations
+/// are created either from pre-evaluated individuals ([`Self::new`]),
+/// randomly with an initializer and an objective function ([`Self::random`]),
+/// or by batch-evaluating genomes ([`Self::evaluate`], or `Self::evaluate_par`
+/// in parallel with the `rayon` feature).
+///
+/// Ranking helpers ([`Self::fittest`], [`Self::worst`], [`Self::best_fitness`],
+/// …) exist only for the scalar `O = f64` case, where a total order is
+/// meaningful. Vector objectives are ranked with the Pareto utilities in
+/// [`crate::multiobjective`].
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Population<G: Genome> {
-    individuals: Vec<Individual<G>>,
+pub struct Population<G: Genome, O = f64> {
+    individuals: Vec<Individual<G, O>>,
 }
 
-impl<G: Genome> Population<G> {
+impl<G: Genome, O> Population<G, O> {
     /// A population from pre-evaluated individuals.
     ///
     /// # Panics
     ///
     /// Panics if `individuals` is empty: a GA needs at least one candidate.
     #[must_use]
-    pub fn new(individuals: Vec<Individual<G>>) -> Self {
+    pub fn new(individuals: Vec<Individual<G, O>>) -> Self {
         assert!(!individuals.is_empty(), "population must not be empty");
         Self { individuals }
     }
 
     /// Build a population of `size` random genomes and evaluate them.
     ///
-    /// `init` draws a genome from the RNG; `f` evaluates it.
+    /// `init` draws a genome from the RNG; `f` evaluates it into the
+    /// population's objective type `O`.
     pub fn random<I, F, R>(size: usize, init: I, f: &F, rng: &mut R) -> Self
     where
         I: Fn(&mut R) -> G,
-        F: Fn(&G) -> f64,
+        F: Fn(&G) -> O,
         R: Rng + ?Sized,
     {
         let individuals = (0..size)
@@ -129,7 +156,7 @@ impl<G: Genome> Population<G> {
     /// Panics if `genomes` is empty.
     pub fn evaluate<F>(genomes: Vec<G>, f: &F) -> Self
     where
-        F: Fn(&G) -> f64,
+        F: Fn(&G) -> O,
     {
         let individuals = genomes
             .into_iter()
@@ -140,7 +167,7 @@ impl<G: Genome> Population<G> {
 
     /// Batch-evaluate genomes in parallel (requires the `rayon` feature).
     ///
-    /// Use this for expensive fitness functions on the *starting*
+    /// Use this for expensive objective functions on the *starting*
     /// population. The `rayon` feature additionally makes the evolver's
     /// per-generation offspring evaluation parallel.
     ///
@@ -150,7 +177,8 @@ impl<G: Genome> Population<G> {
     #[cfg(feature = "rayon")]
     pub fn evaluate_par<F>(genomes: Vec<G>, f: &F) -> Self
     where
-        F: Fn(&G) -> f64 + Sync,
+        F: Fn(&G) -> O + Sync,
+        O: Send,
     {
         use rayon::prelude::*;
 
@@ -163,26 +191,26 @@ impl<G: Genome> Population<G> {
 
     /// The individuals, in insertion order.
     #[must_use]
-    pub fn individuals(&self) -> &[Individual<G>] {
+    pub fn individuals(&self) -> &[Individual<G, O>] {
         &self.individuals
     }
 
     /// Consume the population, returning its individuals.
     #[must_use]
-    pub fn into_individuals(self) -> Vec<Individual<G>> {
+    pub fn into_individuals(self) -> Vec<Individual<G, O>> {
         self.individuals
     }
 
     /// Replace the individual at `index` with `individual`.
     ///
     /// Used by migration ([`crate::island`]) to inject immigrants into a
-    /// population. The replacement carries its own cached fitness, which
-    /// stays valid because fitness is a pure function of the genome.
+    /// population. The replacement carries its own cached objective, which
+    /// stays valid because the objective is a pure function of the genome.
     ///
     /// # Panics
     ///
     /// Panics if `index >= self.len()`.
-    pub fn replace(&mut self, index: usize, individual: Individual<G>) {
+    pub fn replace(&mut self, index: usize, individual: Individual<G, O>) {
         assert!(
             index < self.individuals.len(),
             "index {index} out of bounds (population size {})",
@@ -192,7 +220,7 @@ impl<G: Genome> Population<G> {
     }
 
     /// Iterate over the individuals, in insertion order.
-    pub fn iter(&self) -> std::slice::Iter<'_, Individual<G>> {
+    pub fn iter(&self) -> std::slice::Iter<'_, Individual<G, O>> {
         self.individuals.iter()
     }
 
@@ -209,14 +237,16 @@ impl<G: Genome> Population<G> {
     pub fn is_empty(&self) -> bool {
         self.individuals.is_empty()
     }
+}
 
+impl<G: Genome> Population<G, f64> {
     /// The fittest individual.
     ///
     /// # Panics
     ///
     /// Panics if the population is empty.
     #[must_use]
-    pub fn fittest(&self) -> &Individual<G> {
+    pub fn fittest(&self) -> &Individual<G, f64> {
         self.individuals
             .iter()
             .max_by(std::cmp::Ord::cmp)
@@ -229,7 +259,7 @@ impl<G: Genome> Population<G> {
     ///
     /// Panics if the population is empty.
     #[must_use]
-    pub fn worst(&self) -> &Individual<G> {
+    pub fn worst(&self) -> &Individual<G, f64> {
         self.individuals
             .iter()
             .min_by(std::cmp::Ord::cmp)
@@ -275,31 +305,31 @@ impl<G: Genome> Population<G> {
 
     /// The individuals sorted by fitness, fittest first.
     #[must_use]
-    pub fn sorted_fittest_first(&self) -> Vec<&Individual<G>> {
-        let mut sorted: Vec<&Individual<G>> = self.individuals.iter().collect();
+    pub fn sorted_fittest_first(&self) -> Vec<&Individual<G, f64>> {
+        let mut sorted: Vec<&Individual<G, f64>> = self.individuals.iter().collect();
         sorted.sort_unstable_by(|a, b| b.cmp(a));
         sorted
     }
 }
 
-impl<G: Genome> From<Vec<Individual<G>>> for Population<G> {
-    fn from(individuals: Vec<Individual<G>>) -> Self {
+impl<G: Genome, O> From<Vec<Individual<G, O>>> for Population<G, O> {
+    fn from(individuals: Vec<Individual<G, O>>) -> Self {
         Self::new(individuals)
     }
 }
 
-impl<G: Genome> IntoIterator for Population<G> {
-    type Item = Individual<G>;
-    type IntoIter = std::vec::IntoIter<Individual<G>>;
+impl<G: Genome, O> IntoIterator for Population<G, O> {
+    type Item = Individual<G, O>;
+    type IntoIter = std::vec::IntoIter<Individual<G, O>>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.individuals.into_iter()
     }
 }
 
-impl<'a, G: Genome> IntoIterator for &'a Population<G> {
-    type Item = &'a Individual<G>;
-    type IntoIter = std::slice::Iter<'a, Individual<G>>;
+impl<'a, G: Genome, O> IntoIterator for &'a Population<G, O> {
+    type Item = &'a Individual<G, O>;
+    type IntoIter = std::slice::Iter<'a, Individual<G, O>>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.individuals.iter()
@@ -413,5 +443,20 @@ mod tests {
         assert_eq!(pop.iter().count(), 3);
         let v = pop.into_individuals();
         assert_eq!(v.len(), 3);
+    }
+
+    #[test]
+    fn vector_objective_round_trips_through_evaluate() {
+        // The generalized `Individual` carries a vector objective just as
+        // well as a scalar one: `O = Vec<f64>` here.
+        let objectives = |g: &Bits| vec![g.count_ones() as f64, g.len() as f64];
+        let ind: Individual<Bits, Vec<f64>> =
+            Individual::evaluate(Bits::from_bools(&[true, true, false]), &objectives);
+        assert_eq!(ind.objective(), &vec![2.0, 3.0]);
+
+        let pop: Population<Bits, Vec<f64>> =
+            Population::evaluate(vec![Bits::from_bools(&[true]), Bits::new(0)], &objectives);
+        assert_eq!(pop.len(), 2);
+        assert_eq!(pop.individuals()[0].objective(), &vec![1.0, 1.0]);
     }
 }
