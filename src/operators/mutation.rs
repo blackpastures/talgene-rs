@@ -182,8 +182,10 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Gaussian {
 /// Perturbs **one** uniformly chosen gene per call: the new value is
 /// drawn from a polynomial distribution of index `eta` around the
 /// current value (larger `eta` means smaller, more local perturbations)
-/// and clamped into the scalar bounds. Genes are assumed to lie within
-/// the bounds.
+/// and clamped into the scalar bounds. All genes are clamped into the
+/// bounds up front, so out-of-domain input still yields a valid
+/// perturbation — and a result that is entirely within the bounds —
+/// instead of NaN or silently unchanged out-of-range genes.
 ///
 /// Bounds are *scalar* in this version (the reference carries per-gene
 /// arrays); for per-gene bounds, wrap the operator or clamp with
@@ -232,6 +234,13 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Polynomial {
             return G::from_genes(genes);
         }
         let idx = rng.random_range(0..genes.len());
+        // Clamp every gene into the bounds: out-of-domain input would
+        // otherwise (a) poison the perturbation math with NaN (`powf` of
+        // a negative base) and (b) leave the offending genes untouched
+        // in the output when another gene is picked.
+        for g in &mut genes {
+            *g = g.clamp(self.lower, self.upper);
+        }
         let old = genes[idx];
         let span = self.upper - self.lower;
         let eta_1 = self.eta + 1.0;
@@ -325,6 +334,9 @@ mod tests {
 
     use super::*;
     use crate::encoding::{Bits, Floats, Permutation};
+    use crate::evolve::Evolver;
+    use crate::individual::{Individual, Population};
+    use crate::operators::{Tournament, Uniform};
 
     #[test]
     fn bit_flip_changes_exactly_one_bit() {
@@ -492,6 +504,64 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(4);
         let m = Polynomial::new(0.0, 1.0, 20.0).mutate(&Floats::new(vec![]), &mut rng);
         assert!(m.is_empty());
+    }
+
+    #[test]
+    fn polynomial_clamps_out_of_bounds_genes() {
+        // Out-of-domain genes used to poison the math with NaN (negative
+        // base -> `powf`) and, when another gene was picked, to pass
+        // through untouched. Clamping the whole genome first keeps every
+        // result finite and in bounds.
+        let mut rng = StdRng::seed_from_u64(21);
+        let mu = Polynomial::new(0.0, 1.0, 20.0);
+        let g = Floats::new(vec![-5.0, 0.5, 7.0]);
+        for _ in 0..200 {
+            let m = mu.mutate(&g, &mut rng);
+            for (&x, &orig) in m.genes().iter().zip(g.genes()) {
+                assert!(x.is_finite(), "mutation of {orig} produced {x}");
+                assert!((0.0..=1.0).contains(&x));
+            }
+        }
+    }
+
+    #[test]
+    fn polynomial_evolver_pulls_out_of_domain_population_into_bounds() {
+        // End-to-end: a user-built population entirely outside the bounds
+        // gets pulled into them. Generation 0 is the pre-breed initial
+        // population (the evolver never repairs it), so the contract is
+        // checked from generation 1 onward: every bred individual — and
+        // therefore every evaluated genome — is finite and in bounds.
+        let pop = Population::new(
+            (0..12)
+                .map(|_| Individual::new(Floats::new(vec![-9.0, -3.0, 12.0]), 0.0))
+                .collect(),
+        );
+        let evolver = Evolver::new(
+            pop,
+            |g: &Floats| g.genes().iter().map(|x| -x * x).sum::<f64>(),
+            StdRng::seed_from_u64(22),
+        )
+        .select(Tournament::new(2))
+        .cross(Uniform)
+        .mutate(Polynomial::new(0.0, 1.0, 20.0))
+        .max_generations(60);
+
+        for generation in evolver.skip(1) {
+            for ind in generation.population() {
+                for &x in ind.genome().genes() {
+                    assert!(
+                        x.is_finite(),
+                        "NaN escaped into generation {}",
+                        generation.index()
+                    );
+                    assert!(
+                        (0.0..=1.0).contains(&x),
+                        "out-of-bounds gene {x} escaped into generation {}",
+                        generation.index()
+                    );
+                }
+            }
+        }
     }
 
     #[test]

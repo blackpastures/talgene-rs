@@ -183,8 +183,8 @@ pub mod prelude {
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
     pub use crate::island::{
-        ClockwiseMigration, FullyConnectedMigration, HypercubeMigration, Islands, MetaMigration,
-        Migrator, RandomGraphMigration, RandomMigration, StarConnectedMigration,
+        ClockwiseMigration, FullyConnectedMigration, HypercubeMigration, Island, Islands,
+        MetaMigration, Migrator, RandomGraphMigration, RandomMigration, StarConnectedMigration,
     };
     pub use crate::minimize;
     pub use crate::multiobjective::{

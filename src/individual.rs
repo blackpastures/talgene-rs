@@ -96,7 +96,10 @@ impl<G: Genome> PartialOrd for Individual<G, f64> {
 impl<G: Genome> Ord for Individual<G, f64> {
     fn cmp(&self, other: &Self) -> Ordering {
         // `NaN` is treated as equal to everything: a broken fitness
-        // function must not panic the GA loop.
+        // function must not panic the GA loop. Note this makes the
+        // ordering non-transitive when NaN is present, so the exact
+        // result of sorting/ranking (truncation, elitism, …) with NaN
+        // fitness values is unspecified — but never a panic.
         self.objective
             .partial_cmp(&other.objective)
             .unwrap_or(Ordering::Equal)

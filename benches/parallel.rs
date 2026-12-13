@@ -8,6 +8,9 @@
 //! enable it, so `cargo bench` and `cargo clippy --all-targets` stay clean
 //! in every feature configuration.
 
+// The `criterion_group!`/`criterion_main!` macros expand to undocumented items.
+#![allow(missing_docs)]
+
 #[cfg(feature = "rayon")]
 use criterion::{Criterion, criterion_group, criterion_main};
 #[cfg(feature = "rayon")]

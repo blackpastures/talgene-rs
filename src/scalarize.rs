@@ -131,6 +131,9 @@ pub fn penalize<G>(
     move |g: &G| objective(g) - weight * violation(g)
 }
 
+/// A boxed objective function owned by a [`WeightedSum`].
+type BoxedObjective<G> = Box<dyn Fn(&G) -> f64>;
+
 /// A [`weighted_sum`] under construction, for chaining objectives.
 ///
 /// ```
@@ -149,9 +152,6 @@ pub fn penalize<G>(
 /// // 0.7 * 1.0 + 0.3 * 1.0 = 1.0
 /// assert!((fitness(&g) - 1.0).abs() < 1e-12);
 /// ```
-/// A boxed objective function owned by a [`WeightedSum`].
-type BoxedObjective<G> = Box<dyn Fn(&G) -> f64>;
-
 pub struct WeightedSum<G> {
     objectives: Vec<BoxedObjective<G>>,
     weights: Vec<f64>,

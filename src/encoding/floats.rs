@@ -34,7 +34,12 @@ impl Floats {
     }
 
     /// `n` genes drawn uniformly from `[lo, hi)`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `lo >= hi` (the empty range has no draw).
     pub fn random_range(lo: f64, hi: f64, n: usize, rng: &mut impl Rng) -> Self {
+        assert!(lo < hi, "empty range: lo must be less than hi");
         let genes = (0..n).map(|_| rng.random_range(lo..hi)).collect();
         Self(genes)
     }
@@ -77,7 +82,12 @@ impl Floats {
     }
 
     /// Clamp every gene into `[lo, hi]`, in place.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `lo > hi` (no value can lie in the inverted range).
     pub fn clamp_to(&mut self, lo: f64, hi: f64) {
+        assert!(lo <= hi, "invalid range: lo must be <= hi");
         for g in &mut self.0 {
             *g = g.clamp(lo, hi);
         }
@@ -143,6 +153,20 @@ mod tests {
         assert_eq!(f.get(0), 0.25);
         f.clamp_to(0.0, 1.0);
         assert_eq!(f.genes(), &[0.25, 0.5, 1.0]);
+    }
+
+    #[test]
+    #[should_panic(expected = "lo must be less than hi")]
+    fn random_range_inverted_panics() {
+        let mut rng = StdRng::seed_from_u64(1);
+        let _ = Floats::random_range(1.0, 1.0, 4, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "lo must be <= hi")]
+    fn clamp_to_inverted_panics() {
+        let mut f = Floats::zeros(2);
+        f.clamp_to(1.0, 0.0);
     }
 
     #[test]

@@ -21,6 +21,7 @@ serde = ["dep:serde"]
 
 [lints.rust]
 unsafe_code = "warn"
+missing_docs = "warn"
 
 [lints.clippy]
 all = "warn"

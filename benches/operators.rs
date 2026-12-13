@@ -5,6 +5,8 @@
 // Fitness values and bit/gene counts here are far below 2^53, so the usize
 // -> f64 casts are exact for every realistic input.
 #![allow(clippy::cast_precision_loss)]
+// The `criterion_group!`/`criterion_main!` macros expand to undocumented items.
+#![allow(missing_docs)]
 
 use std::hint::black_box;
 

@@ -120,6 +120,10 @@ pub fn dominates(a: &[f64], b: &[f64]) -> bool {
 /// result is never empty. Points with identical objectives do not dominate each
 /// other, so duplicates all appear on the front.
 ///
+/// NaN caveat: NaN never compares `>=`/`>`, so an objective vector carrying NaN
+/// is dominated by nothing and **always** lands on the front. Avoid NaN
+/// objectives (e.g. repair or penalize them in the fitness function).
+///
 /// ```
 /// use talgene::multiobjective::pareto_front_indices;
 ///
@@ -173,8 +177,16 @@ pub fn pareto_front(objectives: &[Vec<f64>]) -> Vec<Vec<f64>> {
 /// ```
 #[must_use]
 pub fn pareto_front_of<G: Genome>(population: &Population<G, Vec<f64>>) -> Vec<usize> {
-    let objectives: Vec<Vec<f64>> = population
-        .iter()
+    pareto_front_of_pool(population.iter())
+}
+
+/// Pareto front of an iterable of individuals (maximization convention). The
+/// single extraction path shared by [`pareto_front_of`] and the evolver
+/// internals (`next_population`, `finish_generation`).
+fn pareto_front_of_pool<'a, G: Genome>(
+    pool: impl Iterator<Item = &'a Individual<G, Vec<f64>>>,
+) -> Vec<usize> {
+    let objectives: Vec<Vec<f64>> = pool
         .map(|individual| individual.objective().clone())
         .collect();
     pareto_front_indices(&objectives)
@@ -830,7 +842,7 @@ where
         pool.extend(self.population.iter().cloned());
         pool.extend(offspring);
 
-        let front = pareto_front_of_pool(&pool);
+        let front = pareto_front_of_pool(pool.iter());
         let mut next: Vec<Individual<G, Vec<f64>>> = Vec::with_capacity(size);
 
         if front.len() >= size {
@@ -871,13 +883,7 @@ where
     /// Consume a finished population into a [`VectorGeneration`], computing its
     /// Pareto front and checking termination criteria.
     fn finish_generation(&mut self, population: Population<G, Vec<f64>>) -> VectorGeneration<G> {
-        let front = {
-            let objectives: Vec<Vec<f64>> = population
-                .iter()
-                .map(|individual| individual.objective().clone())
-                .collect();
-            pareto_front_indices(&objectives)
-        };
+        let front = pareto_front_of(&population);
 
         let has_solution = self
             .solution_when
@@ -961,17 +967,6 @@ where
         }
         Some(self.make_generation())
     }
-}
-
-/// Pareto front of a pool of individuals (maximization convention). Local helper
-/// so [`MultiObjectiveEvolver::next_population`] and [`finish_generation`] share
-/// one extraction path.
-fn pareto_front_of_pool<G: Genome>(pool: &[Individual<G, Vec<f64>>]) -> Vec<usize> {
-    let objectives: Vec<Vec<f64>> = pool
-        .iter()
-        .map(|individual| individual.objective().clone())
-        .collect();
-    pareto_front_indices(&objectives)
 }
 
 #[cfg(test)]
