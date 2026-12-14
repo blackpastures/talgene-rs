@@ -682,6 +682,9 @@ where
             .map(|genome| Individual::evaluate(genome, &self.objective))
             .collect();
         let population = self.next_population(offspring);
+        // Store the next population as the breeding stock: without this the
+        // engine would breed from the frozen starting population forever.
+        self.population = population.clone();
         self.finish_generation(population)
     }
 
@@ -1107,5 +1110,38 @@ mod tests {
         assert!(result.elapsed() < Duration::from_secs(10));
         // The front is consistent with the last generation.
         assert_eq!(result.front().len(), result.generation().front_size());
+    }
+
+    #[test]
+    fn population_advances_between_generations() {
+        // Regression: the breeding stock must be the *previous* generation.
+        // If the engine failed to store each next population, every
+        // generation would breed from the frozen starting population.
+        let mut evolver = MultiObjectiveEvolver::random(
+            16,
+            |rng| Bits::random(8, rng),
+            two_objectives,
+            StdRng::seed_from_u64(21),
+        )
+        .cross(SinglePoint)
+        .mutate(BitFlip)
+        .max_generations(4);
+        let initial: Vec<Vec<f64>> = evolver
+            .population()
+            .iter()
+            .map(|ind| ind.objective().clone())
+            .collect();
+        for _ in 0..3 {
+            evolver.next().expect("generation");
+        }
+        let advanced: Vec<Vec<f64>> = evolver
+            .population()
+            .iter()
+            .map(|ind| ind.objective().clone())
+            .collect();
+        assert_ne!(
+            initial, advanced,
+            "the population must advance between generations"
+        );
     }
 }
