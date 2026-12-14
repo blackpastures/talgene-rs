@@ -116,4 +116,16 @@ mod tests {
         let g = Floats::new(vec![3.0, 4.0]); // cost 25
         assert_eq!(fitness(&g), -25.0);
     }
+
+    #[test]
+    fn prelude_exposes_core_types() {
+        // Compile-time check that the prelude resolves the main API.
+        use crate::prelude::*;
+        let _g: Bits = Bits::new(1);
+        let _p: Permutation = Permutation::identity(2);
+        let _f: Floats = Floats::zeros(1);
+        let _ = Random;
+        let _ = SinglePoint;
+        let _ = BitFlip;
+    }
 }
