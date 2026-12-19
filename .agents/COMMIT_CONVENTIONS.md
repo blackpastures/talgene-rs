@@ -33,6 +33,7 @@ docs: Expand crate-level documentation
 | `build`    | crate scaffolding, build system, manifest changes           |
 | `bench`    | benchmark suites and benchmark infrastructure               |
 | `ci`       | CI/CD configuration (e.g. GitHub Actions workflows)         |
+| `chore`    | repository housekeeping: .gitignore, editor/tooling config, scratch files |
 | `docs`     | documentation only: README, LICENSE, doc comments, examples |
 | `feat`     | new user-visible functionality                              |
 | `fix`      | bug fixes                                                   |
