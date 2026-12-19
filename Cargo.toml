@@ -3,11 +3,18 @@ name = "talgene"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
-description = "A full-featured, ergonomic genetic algorithm framework"
+description = "A genetic algorithm framework for Rust"
 license = "MIT"
-repository = "https://github.com/nin93/talgene-rs"
-keywords = ["genetic-algorithm", "ga", "evolutionary-computation", "optimization"]
+repository = "https://github.com/blackpastures/talgene-rs"
+keywords = [
+  "genetic-algorithm",
+  "genetic",
+  "evolutionary",
+  "optimization",
+  "ga",
+]
 categories = ["algorithms", "science"]
+exclude = ["/.agents", "/.github"]
 
 [dependencies]
 rand = "0.9"
@@ -42,3 +49,6 @@ harness = false
 [[bench]]
 name = "parallel"
 harness = false
+
+[package.metadata.docs.rs]
+all-features = true
