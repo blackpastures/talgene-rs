@@ -1,5 +1,11 @@
 # talgene
 
+[![CI](https://img.shields.io/github/actions/workflow/status/blackpastures/talgene-rs/ci.yml.svg?style=flat-square&label=ci)](https://github.com/blackpastures/talgene-rs/actions/workflows/ci.yml)
+[![msrv](https://img.shields.io/crates/msrv/talgene.svg?style=flat-square)](https://github.com/blackpastures/talgene-rs/blob/main/Cargo.toml)
+[![crates.io](https://img.shields.io/crates/v/talgene.svg?style=flat-square)](https://crates.io/crates/talgene)
+[![docs](https://img.shields.io/badge/docs-docs.rs-blue.svg?style=flat-square)](https://docs.rs/talgene)
+[![License](https://img.shields.io/badge/license-MIT-informational.svg?style=flat-square)](https://github.com/blackpastures/talgene-rs/blob/main/LICENSE)
+
 A genetic algorithm framework for Rust. [Genetic
 algorithms](https://en.wikipedia.org/wiki/Genetic_algorithm) evolve a
 population of candidate solutions toward better ones, recombining and
