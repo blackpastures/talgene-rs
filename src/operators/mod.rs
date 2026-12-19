@@ -6,6 +6,78 @@
 //! combination; the meta-operators below bundle several operators of one
 //! kind behind a single random choice.
 //!
+//! # Built-in operators
+//!
+//! ## Selection
+//!
+//! - [`Random`] — uniform random pick; the evolver's default.
+//! - [`Tournament`] — `size` random contenders, the fittest wins, sampled
+//!   without replacement.
+//! - [`Roulette`] — fitness-proportionate wheel; weights are shifted
+//!   positive automatically.
+//! - [`Truncation`] — uniform pick among the `k` fittest individuals.
+//! - [`LinearRank`] — probability linear in fitness *rank*, robust to
+//!   fitness scaling.
+//! - [`ExponentialRank`] — rank probability decaying as `c_base^rank`:
+//!   scale-free, tunable selective pressure.
+//! - [`StochasticUniversal`] — one-pointer stochastic universal sampling.
+//! - [`Boltzmann`] — temperature-controlled weighting; a low temperature
+//!   concentrates on the fittest.
+//! - [`Neighborhood`] — fittest among the geometric nearest neighbours in
+//!   scaled gene space: local exploitation, cluster diversity.
+//!
+//! ## Crossover
+//!
+//! The segment operators work on any [`Seq`] genome:
+//!
+//! - [`SinglePoint`] — swap the parents' tails after a random pivot.
+//! - [`MultiPoint`] — alternate segments at several cut points.
+//! - [`Uniform`] — each gene drawn from either parent, 50/50.
+//! - [`HalfUniform`] — swap exactly half of the differing positions.
+//!
+//! Order-preserving operators, for [`Permutation`](crate::Permutation)
+//! genomes:
+//!
+//! - [`OrderCross`] — order crossover (OX1).
+//! - [`PartialMatched`] — partially mapped crossover (PMX).
+//! - [`Cycle`] — cycle crossover (CX); preserves positional information.
+//! - [`PositionBased`] — keep `count` positions, refill in parent order.
+//! - [`PrefixOrder`] — prefix-order crossover (POX/DPX).
+//!
+//! Real-coded operators, for genomes whose genes are `f64`:
+//!
+//! - [`Arithmetic`] — convex combination of the parents' genes.
+//! - [`Blend`] — BLX-α: uniform draws from the interval extended beyond
+//!   the parents.
+//! - [`SimulatedBinary`] — SBX: a shared spread distribution per gene pair.
+//!
+//! The segment-swapping operators (`SinglePoint`, `MultiPoint`, `Uniform`,
+//! `HalfUniform`) are not valid for [`Permutation`](crate::Permutation)
+//! genomes — use the order-preserving operators for ordering problems.
+//!
+//! ## Mutation
+//!
+//! Each built-in attaches to whatever the genome can do:
+//!
+//! - [`BitFlip`] — flips exactly one random bit (any
+//!   [`BitGenome`](crate::BitGenome)).
+//! - [`Swap`] — exchanges two distinct positions (any [`Seq`]).
+//! - [`Shuffle`] — shuffles a segment covering `fraction` of the genome
+//!   (any [`Seq`]).
+//! - [`Inversion`] — reverses a random segment (any [`Seq`]).
+//! - [`Gaussian`] — adds `N(0, sigma)` noise to every gene (genes are
+//!   `f64`).
+//! - [`Polynomial`] — polynomial perturbation of one gene, clamped into
+//!   scalar bounds (genes are `f64`).
+//! - [`Redraw`] — replaces one random gene with a fresh random value (any
+//!   [`Repairable`](crate::Repairable) genome).
+//!
+//! ## Meta-operators
+//!
+//! [`MetaSelector`], [`MetaCrossover`] and [`MetaMutation`] hold several
+//! operators of one kind and pick one at random per application — useful
+//! for mixing exploration and exploitation:
+//!
 //! ```
 //! use talgene::prelude::*;
 //! use rand::rngs::StdRng;
