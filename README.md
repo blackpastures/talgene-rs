@@ -1,8 +1,11 @@
 # talgene
 
-A full-featured, ergonomic genetic algorithm framework for Rust. Compose a GA
-in a handful of lines, or build your own evolution engine from interchangeable
-operators.
+A genetic algorithm framework for Rust. [Genetic
+algorithms](https://en.wikipedia.org/wiki/Genetic_algorithm) evolve a
+population of candidate solutions toward better ones, recombining and
+mutating them under the pressure of a fitness function. Talgene lets you
+compose an evolution in a handful of lines or build your own engine from
+interchangeable operators.
 
 ```rust
 use talgene::prelude::*;
@@ -23,21 +26,22 @@ let result = Evolver::random(64, |rng| Bits::random(24, rng), fitness, StdRng::s
 assert_eq!(*result.best().objective(), 24.0);
 ```
 
+The snippet above solves OneMax: maximize the number of set bits in a
+24-bit genome. Seeding the RNG makes the run exactly reproducible: every
+component of talgene takes a `rand` RNG.
+
 ## Features
 
-- **Ergonomic**: a fluent builder (`Evolver`) that is *also* an `Iterator` of
-  generations, with composable termination conditions.
-- **Full operator set**: 9 selection, 12 crossover and 7 mutation operators out
-  of the box, plus meta-operators that pick among several at random.
-- **Three encodings**: `Bits` (binary), `Permutation` (ordering problems such
-  as TSP), `Floats` (continuous). Custom genomes implement small capability
-  traits (`Genome` + `Seq` / `BitGenome`).
-- **Performance first-class**: fitness is cached per individual and never
-  re-evaluated; an optional `rayon` feature evaluates each generation's
-  offspring in parallel.
-- **Minimal dependencies**: `rand` by default; `rayon` is opt-in.
-- **Deterministic**: every component takes a `rand` RNG, so runs are exactly
-  reproducible from a seed.
+- A fluent builder that is also an iterator of generations, with
+  composable termination conditions.
+- 28 built-in operators: 9 selection, 12 crossover, 7 mutation; plus
+  meta-operators that pick among several at random.
+- Three encodings (`Bits`, `Permutation`, `Floats`) and small capability
+  traits for custom genomes.
+- Generational, steady-state and island-model engines, plus native
+  multi-objective (Pareto) evolution.
+- Deterministic: seed the RNG and a run reproduces exactly.
+- Minimal dependencies: `rand` by default; `rayon` and `serde` are opt-in.
 
 ## Installation
 
@@ -47,22 +51,145 @@ talgene = "0.1"
 rand = "0.9"
 ```
 
+Two optional features: **`rayon`** evaluates each generation's offspring in
+parallel, and **`serde`** derives `Serialize`/`Deserialize` for the built-in
+encodings and populations, so a run can be saved to disk and resumed.
+
+```toml
+talgene = { version = "0.1", features = ["rayon", "serde"] }
+```
+
 ## Core concepts
 
-- **Genome** — plain data (`Clone + Send + Sync`). Genomes carry no evolution
-  logic of their own.
-- **Individual / Population** — a genome paired with its *cached* fitness.
-  Selection and comparisons never re-evaluate it.
-- **Operators** — `Selector`, `Crossover` and `Mutator` are small, object-safe
-  traits. Implement them to add your own; the evolver stores them as trait
-  objects. Mutation is encoding-dependent: the built-ins cover bits
-  (`BitFlip`), order-preserving sequence edits (`Swap`, `Shuffle`,
-  `Inversion`), continuous noise (`Gaussian`, `Polynomial`) and random gene
-  redraws (`Redraw`, driven by the opt-in `Repairable` capability); a custom
-  `Mutator` covers anything else.
-- **Evolver** — drives selection → recombination → mutation → evaluation each
-  generation, tracks the best individual ever seen, and stops when any
-  termination condition fires.
+### Genome
+
+A genome is plain data (`Clone + Send + Sync`), with no evolution logic of
+its own. Behaviour comes from operators acting on genomes. Three built-in
+encodings cover most problems:
+
+- `Bits`: a bitset, for binary decisions and bitstring optimization.
+- `Permutation`: an ordering of `0..n`, for ordering problems such as TSP.
+- `Floats`: real numbers, for continuous domains.
+
+```rust
+use talgene::prelude::*;
+use rand::rngs::StdRng;
+use rand::SeedableRng;
+
+let mut rng = StdRng::seed_from_u64(0);
+let bits = Bits::random(24, &mut rng);                     // 24 random bits
+let route = Permutation::random(10, &mut rng);             // a random ordering of 0..10
+let params = Floats::random_range(-1.0, 1.0, 4, &mut rng); // 4 values in [-1, 1]
+
+assert_eq!(bits.len(), 24);
+assert!(route.is_valid());
+assert_eq!(params.len(), 4);
+```
+
+Need something else? Implement `Genome` plus the capability traits your
+genome uses: `Seq` for sequence-shaped problems, `BitGenome` for bits,
+`Repairable` to unlock random-gene redraws. A genome of `i32` genes that
+recombines and mutates like any `Seq` is two small impls:
+
+```rust
+use talgene::prelude::*;
+
+/// A genome of `i32` genes that recombines and mutates like any `Seq`.
+#[derive(Clone, Debug)]
+struct Counter(Vec<i32>);
+
+impl Genome for Counter {}
+
+impl Seq for Counter {
+    type Gene = i32;
+
+    fn genes(&self) -> &[i32] {
+        &self.0
+    }
+
+    fn from_genes(genes: Vec<i32>) -> Self {
+        Self(genes)
+    }
+}
+
+let counter = Counter(vec![1, 2, 3]);
+assert_eq!(counter.genes().len(), 3);
+```
+
+### Fitness
+
+Fitness is the function that scores candidate solutions: a closure from
+genome to `f64`, where higher is better. It is the selective pressure of
+the whole run: the evolver uses it to rank individuals, choose parents
+and keep track of the best solution ever seen. Talgene always maximizes;
+to minimize a cost, negate it with `minimize`:
+
+```rust
+use talgene::prelude::*;
+use rand::rngs::StdRng;
+use rand::SeedableRng;
+
+let cost = |g: &Floats| g.genes().iter().map(|x| x * x).sum::<f64>();
+let fitness = minimize(cost); // now maximizes -cost
+
+let result = Evolver::random(32, |rng| Floats::random_range(-1.0, 1.0, 4, rng), fitness, StdRng::seed_from_u64(7))
+    .cross(Uniform)
+    .mutate(Gaussian::new(0.1))
+    .elitism(1)
+    .max_generations(100)
+    .run();
+
+// The negated cost is non-positive.
+assert!(*result.best().objective() <= 0.0);
+```
+
+The accessor is `objective()` rather than `fitness()` because talgene
+generalizes the score: an `Individual` carries an objective of type `O`,
+defaulting to the scalar `f64` but able to be a vector (`Vec<f64>`) for
+multi-objective evolution. A single fitness value is just the scalar
+case, and `objective()` names it either way.
+
+### Individuals and populations
+
+A `Population` holds `Individual`s: a genome paired with its fitness.
+Fitness is evaluated once per individual, and selection and comparisons
+reuse that value rather than re-evaluating it.
+
+### Operators
+
+Three small traits cover everything that changes a population:
+
+- `Selector` picks parents: uniformly at random (`Random`, the default),
+  by tournament (`Tournament`), proportionally to fitness (`Roulette`,
+  `Boltzmann`), by fitness rank (`LinearRank`, `ExponentialRank`,
+  `StochasticUniversal`), or by proximity in gene space (`Neighborhood`).
+- `Crossover` recombines two parents into two offspring: segment swaps
+  (`SinglePoint`, `MultiPoint`, `Uniform`, `HalfUniform`), order-preserving
+  mixes for permutations (`OrderCross`, `PartialMatched`, `Cycle`,
+  `PositionBased`, `PrefixOrder`), or real-coded blends (`Arithmetic`,
+  `Blend`, `SimulatedBinary`).
+- `Mutator` returns a mutated copy of a genome: bit flips (`BitFlip`),
+  position swaps, shuffles and inversions (`Swap`, `Shuffle`, `Inversion`),
+  continuous noise (`Gaussian`, `Polynomial`), or random-gene redraws
+  (`Redraw`).
+
+Operators are interchangeable values: the evolver stores them as trait
+objects, and the [operator module
+docs](https://github.com/blackpastures/talgene-rs/blob/main/src/operators/mod.rs)
+carry the full catalogue with a note on each. To add your own, implement
+the trait. `MetaSelector`, `MetaCrossover` and `MetaMutation` bundle
+several operators of one kind and pick one at random per application.
+
+One encoding caveat worth knowing: segment-swapping crossovers are not
+valid for `Permutation` genomes: use the order-preserving operators for
+ordering problems.
+
+### Evolver
+
+The `Evolver` drives the loop: select parents, recombine, mutate,
+evaluate one generation at a time. It tracks the best individual ever
+seen and stops when any termination condition fires. The builder from the
+top of this page shows the common shape:
 
 ```text
 Evolver::random(size, init, fitness, rng)   // builder …
@@ -72,155 +199,63 @@ Evolver::random(size, init, fitness, rng)   // builder …
     .run()                                  // -> RunResult
 ```
 
-Without `.cross(..)`, offspring are mutated clones of a single parent; without
-`.mutate(..)`, they are exact clones. Both default rates are `1.0`.
+Without `.cross(..)`, offspring are mutated clones of a single parent;
+without `.mutate(..)`, they are exact clones. Both default rates are
+`1.0`.
 
-Prefer trickle-over churn to whole-generation swaps? `SteadyStateEvolver` is the
-steady-state engine: each step breeds one small family and replaces only the
-least-fit members of the population (or the fittest / random ones). Its builder,
-operators and termination conditions mirror `Evolver`'s, so switching between
-the two is usually a one-word change.
-
-Running several populations at once? `Islands` evolves independent `Evolver`s
-in lockstep and periodically exchanges their best individuals through a
-`Migrator` — `Clockwise`, `FullyConnected`,
-`Hypercube`, `RandomGraph`, `Star` or your
-own, mixable with `MetaMigration`. To keep a run from stagnating, steer the
-crossover/mutation rates from population diversity with `AdaptiveRates` and
-`average_hamming_distance` (see `talgene::converge`).
-
-Talgene always **maximizes** fitness. For minimization objectives, negate them
-with `minimize(cost)`.
-
-## Operators
-
-### Selection
-
-| Operator | Behaviour |
-|---|---|
-| `Random` | uniform random pick (the default) |
-| `Tournament::new(size)` | `size` random contenders, fittest wins (sampled without replacement) |
-| `Roulette` | fitness-proportionate, weights auto-shifted positive |
-| `Truncation::new(k)` | uniform pick among the `k` fittest |
-| `LinearRank::new(high, low)` | probability linear in fitness *rank* — robust to scaling |
-| `ExponentialRank::new(c_base)` | rank probability decays as `c_base^rank` — scale-free, tunable pressure |
-| `StochasticUniversal` | one-pointer stochastic universal sampling |
-| `Boltzmann::new(temperature)` | `exp((f - f_max) / T)` weighting; low T exploits the fittest |
-| `Neighborhood::new(n_nearest)` | fittest among the geometric nearest neighbours (scaled gene space) |
-
-### Crossover
-
-| Operator | Genome | Behaviour |
-|---|---|---|
-| `SinglePoint` | any `Seq` | swap tails after a random pivot |
-| `MultiPoint::new(points)` | any `Seq` | alternate segments at several cuts |
-| `Uniform` | any `Seq` | each gene from either parent, 50/50 |
-| `HalfUniform` | any `Seq` | swap exactly half of the differing positions |
-| `OrderCross` | `Permutation` | order crossover (OX1) |
-| `PartialMatched` | `Permutation` | partially mapped crossover (PMX) |
-| `Cycle` | `Permutation` | cycle crossover (CX) — preserves positional information |
-| `PositionBased::new(count)` | `Permutation` | keep `count` positions, refill in parent order |
-| `PrefixOrder` | `Permutation` | prefix-order crossover (POX/DPX) |
-| `Arithmetic::new(lower, upper)` | `Seq<Gene = f64>` | convex combination of the parents' genes (α drawn per call) |
-| `Blend::new(lower, upper, p_alpha)` | `Seq<Gene = f64>` | BLX-α: uniform draws from the extended parent interval |
-| `SimulatedBinary::new(lower, upper, eta)` | `Seq<Gene = f64>` | SBX: shared spread distribution per gene pair |
-
-> Segment-swapping crossovers (`SinglePoint`, `MultiPoint`, `Uniform`,
-> `HalfUniform`) are not valid for `Permutation` genomes — use the order-based
-> operators for ordering problems.
-
-### Mutation
-
-| Operator | Genome | Behaviour |
-|---|---|---|
-| `BitFlip` | `BitGenome` | flips exactly one random bit |
-| `Swap` | any `Seq` | exchanges two distinct positions |
-| `Shuffle::new(fraction)` | any `Seq` | shuffles a segment covering `fraction` of the genome |
-| `Inversion` | any `Seq` | reverses a random segment |
-| `Gaussian::new(sigma)` | any `Seq` | adds `N(0, sigma)` noise to every gene |
-| `Polynomial::new(lower, upper, eta)` | `Seq<Gene = f64>` | polynomial perturbation of one gene, clamped into bounds |
-| `Redraw` | `Repairable` | replaces one random gene with a fresh random value |
-
-### Meta-operators
-
-`MetaCrossover` / `MetaMutation` hold several operators and pick one at random
-per application — useful for mixing exploration and exploitation.
-
-## Termination
-
-`max_generations(n)`, `stop_on_fitness(target)`, `stop_on_stagnation(limit)`,
-`stop_on_solution()` (pairs with `solution_when(pred)`), or an arbitrary
-predicate via `stop_when(StopWhen::new(..))`. Any combination stops the run as
-soon as one fires. Stepping generation by generation instead? Iterate the
-evolver directly:
-
-```rust
-for generation in evolver {
-    println!("gen {} best {}", generation.index(), generation.best_fitness());
-}
-```
-
-## Multi-objective evolution
-
-Several objectives? Two ways forward:
-
-- **Scalarize** — fold the objectives (and any constraint penalties) into one
-  fitness with `weighted_sum`, `WeightedSum` or `penalize`
-  (`talgene::scalarize`) and run the ordinary `Evolver`. Right when a single
-  compromise solution is enough.
-- **Keep the trade-off surface** — when the objectives genuinely conflict,
-  `MultiObjectiveEvolver` carries a *vector* objective
-  (`Individual<G, Vec<f64>>`) and preserves the **Pareto front** of parents and
-  offspring each generation instead of ranking by one number. Its builder,
-  termination conditions and `Iterator` interface mirror `Evolver`'s; selection
-  uses the unified `Selector` trait at `O = Vec<f64>` (`ParetoTournament`,
-  `FrontSelector`).
+Prefer to watch the evolution unfold? The evolver is an iterator of
+generations:
 
 ```rust
 use talgene::prelude::*;
 use rand::rngs::StdRng;
 use rand::SeedableRng;
 
-// Two conflicting objectives: reward the set bits and the zero bits.
-let objectives = |g: &Bits| vec![g.count_ones() as f64, (g.len() - g.count_ones()) as f64];
+let evolver = Evolver::random(64, |rng| Bits::random(24, rng), |g: &Bits| g.count_ones() as f64, StdRng::seed_from_u64(42))
+    .cross(SinglePoint)
+    .mutate(BitFlip)
+    .max_generations(10);
 
-let result = MultiObjectiveEvolver::random(
-    32,
-    |rng| Bits::random(16, rng),
-    objectives,
-    StdRng::seed_from_u64(7),
-)
-.select(ParetoTournament::new(3))
-.cross(SinglePoint)
-.mutate(BitFlip)
-.max_generations(50)
-.run();
-
-// The run ends with the Pareto front of non-dominated solutions.
-for ind in result.front() {
-    println!("objectives: {:?}", ind.objective());
+for generation in evolver {
+    println!("gen {} best {}", generation.index(), generation.best_fitness());
 }
 ```
 
-Standalone Pareto helpers — `dominates`, `pareto_front`, `pareto_front_indices`
-and `pareto_front_of` — are public for custom engines and analysis.
+## Stopping a run
 
-## Feature flags
+Any combination of conditions stops the run as soon as one fires:
 
-- **`rayon`** — evaluates each generation's offspring in parallel and enables
-  `Population::evaluate_par`. The fitness function must then be `Sync`.
+- `max_generations(n)`: a hard budget on generations.
+- `stop_on_evaluations(max)`: a budget on fitness evaluations.
+- `stop_on_fitness(target)`: the objective is reached.
+- `stop_on_stagnation(limit)`: no improvement for `limit` generations.
+- `stop_on_solution()` with `solution_when(pred)`: the answer you define.
+- `stop_when(StopWhen::new(..))`: any predicate over the generation.
 
-```toml
-talgene = { version = "0.1", features = ["rayon"] }
-```
+`run()` returns a `RunResult`: the best individual ever seen (`best()`),
+the number of generations and evaluations it took, and the elapsed time.
 
-- **`serde`** — derives `Serialize`/`Deserialize` for the built-in encodings
-  (`Bits`, `Permutation`, `Floats`) and for `Individual`/`Population`, so
-  populations can be saved to disk and a run resumed from them.
+## Going further
 
-```toml
-talgene = { version = "0.1", features = ["serde"] }
-```
+- Steady-state evolution: [`SteadyStateEvolver`](https://github.com/blackpastures/talgene-rs/blob/main/src/steady_state.rs)
+  breeds one small family per step and replaces only the least-fit members
+  of the population, instead of whole generations. Its builder, operators
+  and termination conditions mirror `Evolver`'s, so switching between the
+  two is usually a one-word change.
+- Island model: [`Islands`](https://github.com/blackpastures/talgene-rs/blob/main/src/island.rs)
+  evolves independent populations in lockstep and periodically exchanges
+  their best individuals through a `Migrator`: ring, star, fully
+  connected, hypercube, random graph, random assignment, or your own.
+- Adaptive rates: [`AdaptiveRates`](https://github.com/blackpastures/talgene-rs/blob/main/src/converge.rs)
+  steers the crossover and mutation probabilities from population
+  diversity, measured with `average_hamming_distance`.
+- Constrained objectives: fold penalties and weighted objectives into
+  one fitness with [`talgene::scalarize`](https://github.com/blackpastures/talgene-rs/blob/main/src/scalarize.rs)
+  (`weighted_sum`, `WeightedSum`, `penalize`) and run the ordinary evolver.
+- Multi-objective evolution: when the objectives genuinely conflict,
+  [`MultiObjectiveEvolver`](https://github.com/blackpastures/talgene-rs/blob/main/src/multiobjective.rs)
+  carries a vector objective and preserves the Pareto front of
+  non-dominated solutions instead of ranking by a single number.
 
 ## Examples
 
@@ -229,16 +264,18 @@ cargo run --release --example onemax    # 24-bit OneMax to the optimum
 cargo run --release --example knapsack  # 0/1 knapsack with penalty fitness
 ```
 
-## Benchmarks
+## Acknowledgements
 
-Criterion benchmarks cover end-to-end run times (`benches/evolution.rs`),
-per-operator costs (`benches/operators.rs`), and serial vs parallel
-evaluation (`benches/parallel.rs`, needs `--features rayon`):
+The toolkit is ported from
+[PyGeneticAlgorithms](https://github.com/vrettasm/PyGeneticAlgorithms), a
+Python library of classic genetic algorithms: the selection, crossover and
+mutation operators, the steady-state engine and the multi-objective
+machinery all have counterparts there. The modules document what they
+port and where the designs diverge.
 
-```text
-cargo bench                                  # everything else
-cargo bench --features rayon --bench parallel
-```
+## Contributors
+
+- [Elia Franzella](https://github.com/nin93) - creator and maintainer
 
 ## License
 
