@@ -219,7 +219,7 @@ mod tests {
         // Empty: a no-op.
         let mut genes: Vec<usize> = vec![];
         repair_to_permutation(&mut genes);
-        assert!(genes.is_empty());
+        assert_eq!(genes, []);
     }
 
     #[test]
