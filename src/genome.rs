@@ -113,9 +113,8 @@ pub trait BitGenome: Genome {
 ///
 /// Two things hang off this trait:
 ///
-/// - the [`Redraw`](crate::operators::Redraw) mutator — the
-///   encoding-agnostic counterpart of `PyGenAlgo`'s `RandomMutator`, which
-///   replaces one uniformly chosen gene with a freshly drawn random value;
+/// - the [`Redraw`](crate::operators::Redraw) mutator, which replaces
+///   one uniformly chosen gene with a freshly drawn random value;
 /// - engine-side repair of user genomes with structural invariants, via
 ///   [`Seq::from_genes`]-aware sequencing.
 ///

@@ -270,8 +270,7 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Polynomial {
 }
 
 /// Random-gene redraw: replaces one uniformly chosen gene with a freshly
-/// drawn random value — the encoding-agnostic counterpart of
-/// `PyGenAlgo`'s `RandomMutator`.
+/// drawn random value.
 ///
 /// Requires the [`Repairable`] capability so the encoding knows what a
 /// "random gene" is and can restore its invariants: [`Bits`](crate::Bits)
