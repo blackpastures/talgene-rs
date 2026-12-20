@@ -335,8 +335,8 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for Cycle {
             return (a.clone(), b.clone());
         }
 
-        // Position of each gene in parent `a` (last occurrence wins,
-        // matching the reference's dict semantics for malformed input).
+        // Position of each gene in parent `a`; for malformed input with
+        // duplicate genes, the last occurrence wins.
         let mut pos = vec![0usize; len];
         for (i, &g) in ga.iter().enumerate() {
             pos[g] = i;
@@ -378,9 +378,8 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for Cycle {
 /// Works on any sequence genome with comparable genes: the children differ
 /// at exactly the parents' differing positions, and each gene value is
 /// conserved across the pair. Like the segment-swapping operators, it may
-/// invalidate [`Permutation`](crate::encoding::Permutation) genomes (the
-/// reference implementation behaves the same way) — use the
-/// permutation-aware crossovers for orderings.
+/// invalidate [`Permutation`](crate::encoding::Permutation) genomes — use
+/// the permutation-aware crossovers for orderings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HalfUniform;
 
@@ -463,8 +462,8 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PrefixOrder {
 /// equal are kept as-is; results are mirrored back inside the scalar
 /// bounds when they fall outside.
 ///
-/// Bounds are *scalar* in this version (the reference carries per-gene
-/// arrays); for per-gene bounds, wrap the operator or clamp with
+/// Bounds are *scalar* in this version; for per-gene bounds, wrap the
+/// operator or clamp with
 /// [`Floats::clamp_to`](crate::encoding::Floats::clamp_to).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Arithmetic {
@@ -562,8 +561,7 @@ impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for Arithmetic {
 /// (nearly) equal are kept as-is.
 ///
 /// `p_alpha = 0` reduces to plain interpolation between the parents;
-/// larger values spread the children further out (the reference
-/// requires `[0, 1]`).
+/// larger values spread the children further out.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blend {
     p_alpha: f64,
