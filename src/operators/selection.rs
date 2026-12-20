@@ -391,10 +391,10 @@ impl<G: Genome, R: Rng> Selector<G, R> for ExponentialRank {
 ///
 /// Each [`Selector::select`] call picks a random seed individual, measures
 /// Euclidean distance in gene space with every gene dimension scaled by its
-/// maximum absolute value across the population (a `MaxAbsScaler` that makes
-/// heterogeneous gene scales comparable; all-zero dimensions scale by 1),
-/// takes the `n_nearest` closest individuals (the seed itself included),
-/// and returns the fittest of that neighbourhood.
+/// maximum absolute value across the population (making heterogeneous gene
+/// scales comparable; all-zero dimensions scale by 1), takes the
+/// `n_nearest` closest individuals (the seed itself included), and returns
+/// the fittest of that neighbourhood.
 ///
 /// This emphasises *local* structure: selection favours individuals that
 /// are good inside their dense region, which promotes diversity within
@@ -402,14 +402,6 @@ impl<G: Genome, R: Rng> Selector<G, R> for ExponentialRank {
 ///
 /// Only meaningful for genomes whose genes are `f64` (such as
 /// [`Floats`](crate::encoding::Floats)).
-///
-/// # Reference parity notes
-///
-/// The reference implementation returns a whole neighbourhood pool per
-/// call (one parent slot per individual); talgene's [`Selector`] contract
-/// picks exactly one individual per call, so this is the per-call
-/// adaptation with the same selection bias. The reference also floors
-/// `n_nearest` at 5 — that floor is preserved here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Neighborhood {
     n_nearest: usize,
@@ -419,16 +411,18 @@ impl Neighborhood {
     /// Create a neighborhood selector taking the `n_nearest` closest
     /// individuals (seed included) per draw.
     ///
-    /// The value is floored at 5 (reference parity) and clamped to the
-    /// population size at selection time.
+    /// The value is clamped to the population size at selection time.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `n_nearest` is zero.
     #[must_use]
     pub const fn new(n_nearest: usize) -> Self {
-        Self {
-            n_nearest: if n_nearest < 5 { 5 } else { n_nearest },
-        }
+        assert!(n_nearest >= 1, "n_nearest must be at least 1");
+        Self { n_nearest }
     }
 
-    /// The neighbourhood size (after the floor of 5).
+    /// The neighbourhood size.
     #[must_use]
     pub const fn n_nearest(&self) -> usize {
         self.n_nearest
@@ -442,8 +436,8 @@ impl<G: Seq<Gene = f64>, R: Rng> Selector<G, R> for Neighborhood {
         let seed = rng.random_range(0..len);
         let k = self.n_nearest.min(len);
 
-        // MaxAbsScaler: per gene dimension, the largest absolute value in
-        // the population (0 becomes 1, so all-zero dimensions stay put).
+        // Per gene dimension, the largest absolute value in the
+        // population (0 becomes 1, so all-zero dimensions stay put).
         let mut scale: Vec<f64> = vec![0.0; individuals[0].genome().genes().len()];
         for ind in individuals {
             for (s, &g) in scale.iter_mut().zip(ind.genome().genes()) {
@@ -481,7 +475,7 @@ impl<G: Seq<Gene = f64>, R: Rng> Selector<G, R> for Neighborhood {
 }
 
 /// Scaled Euclidean distance: each dimension divided by its scale before
-/// differencing (matching the reference's `MaxAbsScaler` + `cdist`).
+/// differencing.
 fn scaled_distance(a: &[f64], b: &[f64], scale: &[f64]) -> f64 {
     a.iter()
         .zip(b)
@@ -747,10 +741,15 @@ mod tests {
     }
 
     #[test]
-    fn neighborhood_size_floors_at_five() {
-        assert_eq!(Neighborhood::new(0).n_nearest(), 5);
-        assert_eq!(Neighborhood::new(2).n_nearest(), 5);
+    fn neighborhood_size_passes_through() {
+        assert_eq!(Neighborhood::new(1).n_nearest(), 1);
         assert_eq!(Neighborhood::new(10).n_nearest(), 10);
+    }
+
+    #[test]
+    #[should_panic(expected = "n_nearest must be at least 1")]
+    fn neighborhood_zero_size_panics() {
+        let _ = Neighborhood::new(0);
     }
 
     #[test]
