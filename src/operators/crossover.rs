@@ -420,7 +420,7 @@ where
 
 /// Prefix-order crossover (POX / DPX), for permutation genomes.
 ///
-/// Two independent random cut points split each parent into a prefix and a
+/// Two distinct random cut points split each parent into a prefix and a
 /// tail. Child 1 keeps parent `a`'s prefix and fills the remaining
 /// positions with parent `b`'s genes in order (skipping genes already in
 /// the prefix); child 2 mirrors the operation with parent `b`'s prefix.
@@ -444,12 +444,9 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PrefixOrder {
         if len < 2 {
             return (a.clone(), b.clone());
         }
-        // Two distinct random cut points (the reference's two_indices_fast
-        // draw order: first index, then a mapped second draw that skips it).
-        let first = rng.random_range(0..len);
-        let second = rng.random_range(0..len - 1);
-        let loc1 = first;
-        let loc2 = if second < first { second } else { second + 1 };
+        // Two distinct cut points, drawn uniformly without replacement.
+        let cuts: Vec<usize> = rand::seq::index::sample(rng, len, 2).into_vec();
+        let (loc1, loc2) = (cuts[0], cuts[1]);
 
         let child1 = prefix_order(ga, gb, loc1);
         let child2 = prefix_order(gb, ga, loc2);
