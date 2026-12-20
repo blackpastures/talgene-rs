@@ -25,7 +25,7 @@
 use rand::Rng;
 use rand::seq::SliceRandom;
 
-use super::{nearly_equal, reflect_boundary, validate_bounds};
+use super::{mirror_into_bounds, nearly_equal, validate_bounds};
 use crate::genome::{Genome, Seq};
 
 /// Recombines two parents into two offspring.
@@ -464,7 +464,7 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PrefixOrder {
 /// constructor draws a fresh `α` uniformly from `[0, 1)` per call;
 /// [`Arithmetic::with_alpha`] fixes it. Gene pairs that are (nearly)
 /// equal are kept as-is; results are mirrored back inside the scalar
-/// bounds when they fall outside (the reference's `reflect_boundary`).
+/// bounds when they fall outside.
 ///
 /// Bounds are *scalar* in this version (the reference carries per-gene
 /// arrays); for per-gene bounds, wrap the operator or clamp with
@@ -541,12 +541,12 @@ impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for Arithmetic {
                 c2.push(v2);
                 continue;
             }
-            c1.push(reflect_boundary(
+            c1.push(mirror_into_bounds(
                 alpha * v1 + (1.0 - alpha) * v2,
                 self.lower,
                 self.upper,
             ));
-            c2.push(reflect_boundary(
+            c2.push(mirror_into_bounds(
                 (1.0 - alpha) * v1 + alpha * v2,
                 self.lower,
                 self.upper,
@@ -561,9 +561,8 @@ impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for Arithmetic {
 /// For every gene pair, the interval spanned by the parents is extended
 /// by `p_alpha` of its width on both sides, and each child takes an
 /// independent uniform draw from the extended interval. Draws outside
-/// the scalar bounds are mirrored back inside (the reference's
-/// `reflect_boundary`); gene pairs that are (nearly) equal are kept
-/// as-is.
+/// the scalar bounds are mirrored back inside; gene pairs that are
+/// (nearly) equal are kept as-is.
 ///
 /// `p_alpha = 0` reduces to plain interpolation between the parents;
 /// larger values spread the children further out (the reference
@@ -637,8 +636,8 @@ impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for Blend {
             let lo = lo - offset;
             let diff = hi + offset - lo;
             let (r1, r2) = draws[i];
-            c1[i] = reflect_boundary(lo + diff * r1, self.lower, self.upper);
-            c2[i] = reflect_boundary(lo + diff * r2, self.lower, self.upper);
+            c1[i] = mirror_into_bounds(lo + diff * r1, self.lower, self.upper);
+            c2[i] = mirror_into_bounds(lo + diff * r2, self.lower, self.upper);
         }
         (G::from_genes(c1), G::from_genes(c2))
     }

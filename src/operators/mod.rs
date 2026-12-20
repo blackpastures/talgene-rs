@@ -180,17 +180,22 @@ const fn validate_bounds(lower: f64, upper: f64) {
     );
 }
 
-/// Mirrors an out-of-bounds value back into `[lower, upper]` (the
-/// reference implementation's `reflect_boundary`).
+/// Mirrors an out-of-bounds value back into `[lower, upper]`.
+///
+/// Boundary handling for the bounded real-coded operators: draws that
+/// fall outside the bounds are folded back in by reflection instead of
+/// being clamped or rejected, so the operator's distribution extends
+/// smoothly past the edges and no probability mass piles up at the
+/// bounds.
 ///
 /// The value is shifted relative to `lower` and wrapped within
-/// `2 * (upper - lower)` — one full "bounce" (forth and back) cycle — so
-/// values far outside the box land where repeated mirroring would put
-/// them.
-fn reflect_boundary(value: f64, lower: f64, upper: f64) -> f64 {
+/// `2 * (upper - lower)` — one full "bounce" (forth and back) cycle —
+/// so values far outside the box land where repeated mirroring would
+/// put them.
+fn mirror_into_bounds(value: f64, lower: f64, upper: f64) -> f64 {
     let span = upper - lower;
-    // `rem_euclid` matches Python's `%` (non-negative for a positive
-    // modulus), which the reference's wrap-around relies on.
+    // `rem_euclid` keeps the remainder non-negative on both sides of
+    // `lower`, so the bounce cycle works for values below the box too.
     let relative = (value - lower).rem_euclid(2.0 * span);
     if relative > span {
         // Second half of the cycle: reflecting back from `upper`.
@@ -494,21 +499,21 @@ mod tests {
     }
 
     #[test]
-    fn reflect_boundary_mirrors_out_of_bounds_values() {
+    fn mirror_into_bounds_folds_out_of_bounds_values() {
         // In-bounds values pass through untouched.
-        assert_eq!(reflect_boundary(0.5, 0.0, 1.0), 0.5);
-        assert_eq!(reflect_boundary(0.0, 0.0, 1.0), 0.0);
-        assert_eq!(reflect_boundary(1.0, 0.0, 1.0), 1.0);
+        assert_eq!(mirror_into_bounds(0.5, 0.0, 1.0), 0.5);
+        assert_eq!(mirror_into_bounds(0.0, 0.0, 1.0), 0.0);
+        assert_eq!(mirror_into_bounds(1.0, 0.0, 1.0), 1.0);
         // One bounce: 1.5 mirrors to 0.5, -0.5 wraps through the cycle
         // (relative 1.5 > span) to 0.5.
-        assert_eq!(reflect_boundary(1.5, 0.0, 1.0), 0.5);
-        assert_eq!(reflect_boundary(-0.5, 0.0, 1.0), 0.5);
+        assert_eq!(mirror_into_bounds(1.5, 0.0, 1.0), 0.5);
+        assert_eq!(mirror_into_bounds(-0.5, 0.0, 1.0), 0.5);
         // Two bounces: 2.5 lands back at 0.5, -1.5 at 0.5.
-        assert_eq!(reflect_boundary(2.5, 0.0, 1.0), 0.5);
-        assert_eq!(reflect_boundary(-1.5, 0.0, 1.0), 0.5);
+        assert_eq!(mirror_into_bounds(2.5, 0.0, 1.0), 0.5);
+        assert_eq!(mirror_into_bounds(-1.5, 0.0, 1.0), 0.5);
         // Offset box.
-        assert_eq!(reflect_boundary(7.0, 2.0, 5.0), 3.0);
-        assert_eq!(reflect_boundary(1.0, 2.0, 5.0), 3.0);
+        assert_eq!(mirror_into_bounds(7.0, 2.0, 5.0), 3.0);
+        assert_eq!(mirror_into_bounds(1.0, 2.0, 5.0), 3.0);
     }
 
     #[test]
