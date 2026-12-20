@@ -3,10 +3,10 @@
 //!
 //! The [`Evolver`](crate::Evolver) is *generational*: each generation
 //! breeds a full replacement population, evaluates it, and swaps it in.
-//! The [`SteadyStateEvolver`] in this module is *steady-state* (the
-//! counterpart of `PyGenAlgo`'s `SteadyStateGA`): every step selects a
-//! small pair of parents, breeds one or two children, evaluates them, and
-//! replaces only the `replace_size` least-fit members of the population.
+//! The [`SteadyStateEvolver`] in this module is *steady-state*: every
+//! step selects a small pair of parents, breeds one or two children,
+//! evaluates them, and replaces only the `replace_size` least-fit members
+//! of the population.
 //!
 //! Steady-state runs converge faster in wall-clock terms because the
 //! initial investment in a full generation is never made — each child is
@@ -90,31 +90,20 @@ enum Replacement {
 /// [`stop_when`](Self::stop_when). Without a condition the run loops
 /// forever.
 ///
-/// # Reference parity notes
+/// # Design notes
 ///
-/// This is talgene's counterpart of `PyGenAlgo`'s `SteadyStateGA`. Three
-/// deliberate divergences:
-///
-/// - **Replacement policies.** The reference offers `random`, `worst` and
-///   `mixed` (a 50/50 coin flip between the other two, and its default);
-///   talgene offers [`replace_worst`](Self::replace_worst) (its default),
+/// - **Deterministic replacement policies.** Children replace the
+///   [`replace_worst`](Self::replace_worst) individuals by default;
 ///   [`replace_best`](Self::replace_best) and
-///   [`replace_random`](Self::replace_random). The stochastic `mixed`
-///   default is not reproduced — a deterministic, explicitly chosen policy
-///   is easier to reason about and to test — and `best` has no reference
-///   counterpart.
-/// - **Parent count.** The reference exposes a `num_parents` knob on the
-///   selector (default `2`; `None` degrades to generational mode).
-///   talgene always breeds one family from exactly two parents drawn
-///   through independent selection draws, so there is no `num_parents`
-///   knob.
-/// - **Run configuration.** The reference `RunConfig` switches
-///   (`shuffle`, `only_the_best`, `correction`, `parallel`, fixed
-///   `epochs`) are not reproduced: termination is the composable
-///   [`StopCondition`] list shared with [`Evolver`](crate::Evolver), genome
-///   repair is the [`repair`](Self::repair) hook, and the reference's
-///   worst-slot `heapq.nsmallest` ordering becomes a deterministic
-///   `total_cmp` sort with index tie-breaks.
+///   [`replace_random`](Self::replace_random) are the alternatives. The
+///   policy is always explicit and deterministic — easier to reason about
+///   and to test than a stochastic one.
+/// - **Fixed family size.** Every step breeds one family from exactly two
+///   parents drawn through independent selection draws.
+/// - **Composable configuration.** Termination is the [`StopCondition`]
+///   list shared with [`Evolver`](crate::Evolver), genome repair is the
+///   [`repair`](Self::repair) hook, and worst-slot replacement uses a
+///   deterministic `total_cmp` sort with index tie-breaks.
 pub struct SteadyStateEvolver<G: Genome, F, R: Rng> {
     population: Population<G>,
     fitness: F,
@@ -293,7 +282,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
 
     /// Replace the `size` *fittest* individuals per step.
     ///
-    /// The steady-state counterpart of a survival-of-the-weakest scheme:
+    /// The steady-state mirror of a survival-of-the-weakest scheme:
     /// useful as a stress test of selection pressure, or to keep the
     /// population churning around the incumbent.
     ///
