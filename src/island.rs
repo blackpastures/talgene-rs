@@ -40,7 +40,7 @@
 //!   gate *per island*, replace a *random* member.
 //! - [`FullyConnected`], [`Hypercube`], [`RandomGraph`], [`Star`]: gate
 //!   the *whole round* with one draw, replace the receiver's *worst*
-//!   member (reference-implementation semantics).
+//!   member.
 //!
 //! All of them can be mixed with [`MetaMigration`].
 //!
@@ -256,9 +256,8 @@ impl<G: Genome, R: Rng> Migrator<G, R> for FullyConnected {
 /// bit; each receiver drops its *worst* member.
 ///
 /// When the island count is **not** a power of two, the round falls back
-/// to [`Clockwise`] (ring) so gene flow is preserved — parity
-/// with the reference implementation. The whole round is gated by a
-/// single probability draw.
+/// to [`Clockwise`] (ring) so gene flow is preserved. The whole round is
+/// gated by a single probability draw.
 #[derive(Clone, Copy, Debug)]
 pub struct Hypercube {
     probability: f64,
