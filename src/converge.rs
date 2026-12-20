@@ -132,7 +132,7 @@ where
 
 /// Crossover and mutation probabilities that adapt to population diversity.
 ///
-/// The adaptation rule (following the classic island-model GA literature):
+/// The rule trades the two rates against each other as diversity moves:
 ///
 /// - diversity below `low` (the population is converging) → crossover `×0.9`,
 ///   mutation `×1.1` (re-inject variety);

@@ -190,7 +190,7 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Gaussian {
 /// out-of-range genes silently unchanged.
 ///
 /// Following Deb's polynomial mutation (K. Deb, *Multi-Objective
-/// Optimization using Evolutionary Algorithms*, Wiley, 2001, §5.3), the
+/// Optimization using Evolutionary Algorithms*, Wiley, 2001), the
 /// perturbation for a draw `u ∈ [0, 1]` and distribution index
 /// `η = eta` is
 ///
