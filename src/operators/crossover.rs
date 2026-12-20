@@ -646,15 +646,16 @@ impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for Blend {
 
 /// Simulated binary crossover (SBX) for real-coded genomes.
 ///
-/// For each gene pair the children are built from a shared distribution
-/// index `eta`: larger `eta` concentrates the children near the parents,
-/// smaller `eta` spreads them apart. The reference's exact scheme is
-/// preserved — one uniform draw per gene drives both children's spread
-/// factors, and the parent ordering swapped for the math is restored in
-/// the children — and results are clamped into the scalar bounds.
+/// Simulates the spread of single-point crossover in real-coded space,
+/// following the simulated binary crossover operator of Deb and Beyer:
+/// one uniform draw per gene pair drives both children's spread
+/// factors, so the children spread symmetrically around the parents the
+/// way binary-crossover offspring do. Larger `eta` concentrates the
+/// children near the parents; smaller `eta` spreads them apart.
 ///
-/// `eta` is clamped into `[5, 50]` (the reference's hard constraint);
-/// smaller effective spread simply cannot be expressed.
+/// The spread factors account for the scalar bounds, keeping children
+/// inside the search space; results are clamped into the bounds as a
+/// final guarantee. Gene pairs that are (nearly) equal are kept as-is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SimulatedBinary {
     eta: f64,
@@ -668,22 +669,18 @@ impl SimulatedBinary {
     /// # Panics
     ///
     /// Panics if the bounds are not finite with `lower < upper`, or if
-    /// `eta` is not finite (values outside `[5, 50]` are clamped).
+    /// `eta` is not positive and finite.
     #[must_use]
     pub const fn new(lower: f64, upper: f64, eta: f64) -> Self {
         validate_bounds(lower, upper);
-        assert!(eta.is_finite(), "eta must be finite");
-        let eta = if eta < 5.0 {
-            5.0
-        } else if eta > 50.0 {
-            50.0
-        } else {
-            eta
-        };
+        assert!(
+            eta > 0.0 && eta.is_finite(),
+            "eta must be positive and finite"
+        );
         Self { eta, lower, upper }
     }
 
-    /// The (clamped) distribution index.
+    /// The distribution index.
     #[must_use]
     pub const fn eta(&self) -> f64 {
         self.eta
@@ -728,8 +725,9 @@ impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for SimulatedBinary {
             let beta2 = 1.0 + 2.0 * (self.upper - x2) / denominator;
             let alpha1 = 2.0 - beta1.powf(-eta_1);
             let alpha2 = 2.0 - beta2.powf(-eta_1);
-            // One shared draw drives both children (reference quirk,
-            // preserved for parity).
+            // One draw per gene pair drives both children's spread
+            // factors: the correlated spread is what lets SBX simulate
+            // binary crossover in real-coded space.
             let r = rng.random::<f64>();
             let beta_q1 = if r <= 1.0 / alpha1 {
                 (r * alpha1).powf(inv_eta_1)
@@ -742,12 +740,10 @@ impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for SimulatedBinary {
                 (1.0 / (2.0 - r * alpha2)).powf(inv_eta_1)
             };
             let sum = x1 + x2;
-            // Explicit `0.5 * (…)` rather than `f64::midpoint` to keep
-            // the reference's rounding behaviour bit-for-bit.
-            #[allow(clippy::manual_midpoint, reason = "reference parity")]
             let v1 = (0.5 * (sum - beta_q1 * denominator)).clamp(self.lower, self.upper);
-            #[allow(clippy::manual_midpoint, reason = "reference parity")]
-            let v2 = (0.5 * (sum + beta_q2 * denominator)).clamp(self.lower, self.upper);
+            let v2 = sum
+                .midpoint(beta_q2 * denominator)
+                .clamp(self.lower, self.upper);
             c1[i] = if swapped { v2 } else { v1 };
             c2[i] = if swapped { v1 } else { v2 };
         }
@@ -1288,9 +1284,8 @@ mod tests {
     }
 
     #[test]
-    fn sbx_eta_is_clamped_like_the_reference() {
-        assert_eq!(SimulatedBinary::new(0.0, 1.0, 1.0).eta(), 5.0);
-        assert_eq!(SimulatedBinary::new(0.0, 1.0, 100.0).eta(), 50.0);
-        assert_eq!(SimulatedBinary::new(0.0, 1.0, 20.0).eta(), 20.0);
+    #[should_panic(expected = "eta must be positive")]
+    fn sbx_zero_eta_panics() {
+        let _ = SimulatedBinary::new(0.0, 1.0, 0.0);
     }
 }
