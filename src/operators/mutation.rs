@@ -180,15 +180,29 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Gaussian {
 /// Polynomial mutation for real-coded genomes.
 ///
 /// Perturbs **one** uniformly chosen gene per call: the new value is
-/// drawn from a polynomial distribution of index `eta` around the
-/// current value (larger `eta` means smaller, more local perturbations)
-/// and clamped into the scalar bounds. All genes are clamped into the
-/// bounds up front, so out-of-domain input still yields a valid
-/// perturbation — and a result that is entirely within the bounds —
-/// instead of NaN or silently unchanged out-of-range genes.
+/// drawn from the polynomial probability distribution of index `eta`
+/// around the current value (larger `eta` means smaller, more local
+/// perturbations) and clamped into the scalar bounds. The perturbation
+/// depends only on the draw, not on where the gene sits inside the
+/// bounds. All genes are clamped into the bounds up front, so
+/// out-of-domain input still yields a valid perturbation — and a result
+/// that is entirely within the bounds — rather than leaving
+/// out-of-range genes silently unchanged.
 ///
-/// Bounds are *scalar* in this version (the reference carries per-gene
-/// arrays); for per-gene bounds, wrap the operator or clamp with
+/// Following Deb's polynomial mutation (K. Deb, *Multi-Objective
+/// Optimization using Evolutionary Algorithms*, Wiley, 2001, §5.3), the
+/// perturbation for a draw `u ∈ [0, 1]` and distribution index
+/// `η = eta` is
+///
+/// ```text
+/// δ = (2u)^(1/(η+1)) − 1            if u ≤ 0.5
+/// δ = 1 − (2(1 − u))^(1/(η+1))      otherwise
+/// ```
+///
+/// applied as `x + δ·(upper − lower)` and then clamped.
+///
+/// Bounds are *scalar* in this version; for per-gene bounds, wrap the
+/// operator or clamp with
 /// [`Floats::clamp_to`](crate::encoding::Floats::clamp_to).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Polynomial {
@@ -234,30 +248,22 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Polynomial {
             return G::from_genes(genes);
         }
         let idx = rng.random_range(0..genes.len());
-        // Clamp every gene into the bounds: out-of-domain input would
-        // otherwise (a) poison the perturbation math with NaN (`powf` of
-        // a negative base) and (b) leave the offending genes untouched
-        // in the output when another gene is picked.
+        // Clamp every gene into the bounds so the result is entirely
+        // within the bounds even when the input is out of domain.
         for g in &mut genes {
             *g = g.clamp(self.lower, self.upper);
         }
-        let old = genes[idx];
+        // Deb's polynomial perturbation: position-independent, fixed
+        // solely by the draw `u` and the distribution index `eta`.
         let span = self.upper - self.lower;
-        let eta_1 = self.eta + 1.0;
-        let m_power = 1.0 / eta_1;
-        // One uniform draw picks the perturbation direction *and* its
-        // magnitude (the reference's delta_q), in normalized [0, 1]
-        // coordinates relative to the bounds.
+        let m_power = 1.0 / (self.eta + 1.0);
         let u = rng.random::<f64>();
-        let new = if u <= 0.5 {
-            let base = 1.0 - (old - self.lower) / span;
-            let val = 2.0 * u + (1.0 - 2.0 * u) * base.powf(eta_1);
-            old + span * (val.powf(m_power) - 1.0)
+        let delta = if u <= 0.5 {
+            (2.0 * u).powf(m_power) - 1.0
         } else {
-            let base = 1.0 - (self.upper - old) / span;
-            let val = 2.0 * (1.0 - u) + 2.0 * (u - 0.5) * base.powf(eta_1);
-            old + span * (1.0 - val.powf(m_power))
+            1.0 - (2.0 * (1.0 - u)).powf(m_power)
         };
+        let new = genes[idx] + delta * span;
         genes[idx] = new.clamp(self.lower, self.upper);
         G::from_genes(genes)
     }
@@ -508,10 +514,9 @@ mod tests {
 
     #[test]
     fn polynomial_clamps_out_of_bounds_genes() {
-        // Out-of-domain genes used to poison the math with NaN (negative
-        // base -> `powf`) and, when another gene was picked, to pass
-        // through untouched. Clamping the whole genome first keeps every
-        // result finite and in bounds.
+        // Clamping the whole genome up front (not just the picked
+        // gene) means out-of-domain input is fully pulled into the
+        // bounds rather than partially repaired.
         let mut rng = StdRng::seed_from_u64(21);
         let mu = Polynomial::new(0.0, 1.0, 20.0);
         let g = Floats::new(vec![-5.0, 0.5, 7.0]);
