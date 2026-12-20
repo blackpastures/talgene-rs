@@ -617,14 +617,6 @@ impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for Blend {
             gb.len(),
             "crossover parents must have equal gene counts"
         );
-        // The reference draws the uniform pairs for *all* positions up
-        // front — even where genes turn out (nearly) equal — so mirror
-        // that draw order.
-        let draws: Vec<(f64, f64)> = ga
-            .iter()
-            .zip(gb)
-            .map(|_| (rng.random::<f64>(), rng.random::<f64>()))
-            .collect();
         let mut c1 = ga.to_vec();
         let mut c2 = gb.to_vec();
         for (i, (&v1, &v2)) in ga.iter().zip(gb).enumerate() {
@@ -635,7 +627,8 @@ impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for Blend {
             let offset = self.p_alpha * (hi - lo);
             let lo = lo - offset;
             let diff = hi + offset - lo;
-            let (r1, r2) = draws[i];
+            let r1 = rng.random::<f64>();
+            let r2 = rng.random::<f64>();
             c1[i] = mirror_into_bounds(lo + diff * r1, self.lower, self.upper);
             c2[i] = mirror_into_bounds(lo + diff * r2, self.lower, self.upper);
         }
