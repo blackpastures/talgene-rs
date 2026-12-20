@@ -1035,10 +1035,10 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
     /// mutation, before fitness evaluation.
     ///
     /// Use this to enforce genome invariants the operators can break (a
-    /// segment-swap crossover on a permutation, say): the hook is the
-    /// engine-side counterpart of a [`Genome`]-level repair capability.
-    /// Elites and the initial population are *not* repaired — they are
-    /// assumed valid already.
+    /// segment-swap crossover on a permutation, say): this hook is where
+    /// a [`Genome`]-level repair capability is applied. Elites and the
+    /// initial population are *not* repaired — they are assumed valid
+    /// already.
     ///
     /// ```
     /// use talgene::prelude::*;
@@ -1139,9 +1139,9 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R, Vec<f64>> {
     /// Whether the next generation preserves the Pareto front of parents and
     /// offspring (default `true`).
     ///
-    /// When `false`, the bred offspring simply replace the population — the
-    /// accept-all behaviour of the reference `MultiObjectiveGA`. Turning
-    /// elitism off removes the guarantee that no front individual is lost.
+    /// When `false`, the bred offspring simply replace the population.
+    /// Turning elitism off removes the guarantee that no front
+    /// individual is lost.
     #[must_use]
     pub const fn pareto_elitism(mut self, enabled: bool) -> Self {
         self.pareto_elitism = enabled;
