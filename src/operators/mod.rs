@@ -205,8 +205,9 @@ fn mirror_into_bounds(value: f64, lower: f64, upper: f64) -> f64 {
     }
 }
 
-/// Whether `a` and `b` are equal within the reference implementation's
-/// tolerances (`math.isclose(rel_tol = 1e-9, abs_tol = 1e-15)`).
+/// Whether `a` and `b` are numerically equal: a relative slack of
+/// `1e-9` of the larger magnitude, with an absolute floor of `1e-15`
+/// for values near zero.
 ///
 /// The bounded crossover operators skip gene pairs within these
 /// tolerances, keeping the parents' values as-is.
@@ -517,15 +518,15 @@ mod tests {
     }
 
     #[test]
-    fn nearly_equal_matches_reference_tolerances() {
+    fn nearly_equal_respects_comparison_tolerances() {
         assert!(nearly_equal(1.0, 1.0));
         assert!(nearly_equal(0.0, 0.0));
-        // Within rel_tol = 1e-9.
+        // Within the relative slack.
         assert!(nearly_equal(1.0, 1.0 + 1e-12));
         assert!(nearly_equal(1e6, 1e6 + 1e-4)); // 1e6 * 1e-9 = 1e-3 slack
         // Outside both tolerances.
         assert!(!nearly_equal(1.0, 1.0 + 1e-6));
-        assert!(!nearly_equal(0.0, 1e-12)); // abs_tol = 1e-15
+        assert!(!nearly_equal(0.0, 1e-12)); // below the absolute floor
         assert!(!nearly_equal(1.0, -1.0));
     }
 
