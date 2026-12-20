@@ -56,37 +56,24 @@
 //! at `O = Vec<f64>`: it returns one parent ranked by dominance.
 //! [`ParetoTournament`] and [`FrontSelector`] are the built-ins.
 //!
-//! # Reference parity notes
+//! # Design notes
 //!
-//! Ported from `PyGenAlgo`'s `MultiObjectiveGA`, `ParetoFrontSelector`,
-//! `ParetoTournamentSelector` and the Pareto helpers in `utils/utilities.py`,
-//! with deliberate divergences:
-//!
-//! - **Selectors return one parent.** The reference `ParetoFrontSelector` is a
-//!   *population-level* operator (it returns the whole next generation: every
-//!   front member plus stochastically sampled extras). Talgene's selectors all
-//!   return a single parent, so [`FrontSelector`] is the natural single-parent
-//!   analogue: a uniform pick from the current front.
-//! - **Pareto-front elitism by default.** The reference `MultiObjectiveGA`
-//!   accepts all offspring each generation (`update_population` with
-//!   `only_the_best = false`) — no elitism at all. Talgene instead preserves
-//!   the Pareto front of parents + offspring (`pareto_elitism(true)`, the
-//!   default); `pareto_elitism(false)` reproduces the reference's accept-all
-//!   behaviour.
-//! - **Exact dominance.** The reference compares with a relative epsilon
-//!   (`rel_eps = 1e-6`) and optionally drops duplicate points. Talgene uses
-//!   exact dominance with no tolerance; duplicate objective vectors never
-//!   dominate each other, so all copies stay on the front.
-//! - **Front truncation is uniform.** When the front exceeds the population
-//!   size, the reference has no principled truncation (no crowding distance);
-//!   talgene subsamples the front uniformly. There is no NSGA-II crowding.
-//! - **No `RunConfig` switches.** The reference's `shuffle` / `only_the_best`
-//!   / `correction` / `parallel` / `adapt_probs` knobs are not reproduced;
-//!   talgene uses composable [`StopCondition`](crate::evolve::StopCondition)s
-//!   and the existing repair hook.
-//! - **Any selector.** The reference engine hard-requires a Pareto selector;
-//!   [`MultiObjectiveEvolver`] accepts any vector [`Selector`] and defaults to
-//!   [`ParetoTournament`] of size 2.
+//! - **Selectors return one parent.** Every selector here yields a
+//!   single parent ranked by dominance: [`FrontSelector`] picks uniformly
+//!   among the individuals on the current front, and [`ParetoTournament`]
+//!   runs dominance tournaments.
+//! - **Pareto-front elitism by default.** The Pareto front of parents and
+//!   offspring is preserved every generation (`pareto_elitism(true)`, the
+//!   default); `pareto_elitism(false)` lets the bred offspring simply
+//!   replace the population.
+//! - **Exact dominance.** Dominance is compared exactly, with no
+//!   tolerance: duplicate objective vectors never dominate each other, so
+//!   all copies stay on the front.
+//! - **Uniform front truncation.** When the front exceeds the population
+//!   size it is subsampled uniformly; there is no NSGA-II crowding
+//!   distance.
+//! - **Any selector.** [`MultiObjectiveEvolver`] accepts any vector
+//!   [`Selector`] and defaults to [`ParetoTournament`] of size 2.
 
 use rand::Rng;
 
@@ -251,9 +238,8 @@ impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoTournament {
 
 /// Uniform selection from the population's Pareto front.
 ///
-/// The single-parent analogue of the reference's population-level
-/// `ParetoFrontSelector`: pick uniformly among the individuals on the current
-/// front. When every individual is non-dominated this is exactly uniform
+/// Picks uniformly among the individuals on the current front. When every
+/// individual is non-dominated this is exactly uniform
 /// [`Random`](crate::operators::Random) selection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrontSelector;
