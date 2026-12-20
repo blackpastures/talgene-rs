@@ -272,12 +272,11 @@ cargo run --release --example knapsack  # 0/1 knapsack with penalty fitness
 
 ## Acknowledgements
 
-The toolkit is ported from
+Talgene is inspired by
 [PyGeneticAlgorithms](https://github.com/vrettasm/PyGeneticAlgorithms), a
-Python library of classic genetic algorithms: the selection, crossover and
-mutation operators, the steady-state engine and the multi-objective
-machinery all have counterparts there. The modules document what they
-port and where the designs diverge.
+Python library of classic genetic algorithms. It is an independent Rust
+implementation: the operators follow the published literature on genetic
+algorithms.
 
 ## Contributors
 
