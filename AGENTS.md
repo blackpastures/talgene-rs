@@ -43,6 +43,8 @@ cargo run --example onemax        # CI example smoke test
   `must_use_candidate`); the whole codebase follows this.
 - Code under `#[cfg(feature = "rayon")]` / `#[cfg(feature = "serde")]` is
   linted in both feature configurations, so both clippy runs must pass.
+- Documentation prose follows `.agents/DOC_STYLE.md`: the README is the
+  voice model, no em dashes, design notes at the bottom of module docs.
 
 ## Layout
 
