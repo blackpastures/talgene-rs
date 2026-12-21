@@ -15,7 +15,7 @@
 //! panics. For ordering problems use the permutation-aware operators:
 //! [`OrderCross`], [`PartialMatched`], [`PositionBased`], [`Cycle`] or
 //! [`PrefixOrder`]. [`HalfUniform`] works on any sequence genome with
-//! comparable genes, but — like the segment-swapping operators — may
+//! comparable genes, but, like the segment-swapping operators, may
 //! invalidate [`Permutation`](crate::encoding::Permutation) genomes.
 //!
 //! For real-coded problems, [`Arithmetic`], [`Blend`] and
@@ -30,7 +30,7 @@ use crate::genome::{Genome, Seq};
 
 /// Recombines two parents into two offspring.
 ///
-/// The RNG type `R` is a *trait parameter* (not a generic method), keeping
+/// The RNG type `R` is a trait parameter (not a generic method), keeping
 /// the trait object-safe: the evolver stores operators as
 /// `Box<dyn Crossover<G, R> + Send + Sync>`.
 pub trait Crossover<G: Genome, R: Rng>: std::fmt::Debug {
@@ -309,10 +309,10 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PositionBased {
 
 /// Cycle crossover (CX), for permutation genomes.
 ///
-/// The positions where the parents' gene *orders* disagree form cycles
+/// The positions where the parents' gene orders disagree form cycles
 /// (following parent `b`'s gene at each position back to its place in
-/// parent `a`). Each cycle alternates its gene source between the parents —
-/// the first cycle takes from `a` — so both children are permutations that
+/// parent `a`). Each cycle alternates its gene source between the parents
+/// (the first cycle takes from `a`), so both children are permutations that
 /// inherit whole cycles from either parent. CX preserves positional
 /// information that order-based operators destroy.
 ///
@@ -371,14 +371,14 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for Cycle {
     }
 }
 
-/// Half-uniform crossover: of the positions where the parents *differ*,
+/// Half-uniform crossover: of the positions where the parents differ,
 /// exactly half are swapped between the children (the swapped positions are
 /// drawn uniformly without replacement).
 ///
 /// Works on any sequence genome with comparable genes: the children differ
 /// at exactly the parents' differing positions, and each gene value is
 /// conserved across the pair. Like the segment-swapping operators, it may
-/// invalidate [`Permutation`](crate::encoding::Permutation) genomes — use
+/// invalidate [`Permutation`](crate::encoding::Permutation) genomes; use
 /// the permutation-aware crossovers for orderings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HalfUniform;
@@ -462,7 +462,7 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PrefixOrder {
 /// equal are kept as-is; results are mirrored back inside the scalar
 /// bounds when they fall outside.
 ///
-/// Bounds are *scalar* in this version; for per-gene bounds, wrap the
+/// Bounds are scalar in this version; for per-gene bounds, wrap the
 /// operator or clamp with
 /// [`Floats::clamp_to`](crate::encoding::Floats::clamp_to).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -869,7 +869,7 @@ mod tests {
         let b = Bits::from_bools(&[false, false, false, false]);
         let (c1, c2) = SinglePoint.cross(&a, &b, &mut rng);
         // The children partition the parents' genes: together they carry
-        // exactly the parents' combined multiset — here 4 ones, 4 zeros.
+        // exactly the parents' combined multiset, here 4 ones, 4 zeros.
         assert_eq!(
             c1.count_ones() + c2.count_ones(),
             a.count_ones() + b.count_ones()
@@ -1045,7 +1045,7 @@ mod tests {
     fn cycle_inherits_whole_cycles() {
         // Deterministic case: a = identity, b = reverse over 0..8. The
         // cycles are the position pairs {0,7}, {1,6}, {2,5}, {3,4}; cycle
-        // sources alternate a, b, a, b — so both children are fully
+        // sources alternate a, b, a, b, so both children are fully
         // determined.
         use crate::genome::Seq;
         let mut rng = StdRng::seed_from_u64(17);
@@ -1095,7 +1095,7 @@ mod tests {
             PrefixOrder.cross(&p1, &p2, &mut a),
             PrefixOrder.cross(&p1, &p2, &mut b)
         );
-        // HalfUniform on bits (it may invalidate permutations — see docs).
+        // HalfUniform on bits (it may invalidate permutations; see docs).
         let g1 = Bits::random(8, &mut StdRng::seed_from_u64(22));
         let g2 = Bits::random(8, &mut StdRng::seed_from_u64(23));
         assert_eq!(

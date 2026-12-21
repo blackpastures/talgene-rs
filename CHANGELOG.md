@@ -14,7 +14,7 @@ instead of silently clamping them.
 
 - Polynomial mutation now uses the canonical Deb perturbation
   (`δ = (2u)^(1/(η+1)) − 1` for `u ≤ 0.5`, `1 − (2(1 − u))^(1/(η+1))`
-  otherwise), which depends only on the draw and `eta` — the previous
+  otherwise), which depends only on the draw and `eta`; the previous
   position-dependent variant produced no perturbation at the bounds.
 - `SimulatedBinary::new` validates that `eta` is positive and finite
   instead of clamping it to `[5, 50]`.

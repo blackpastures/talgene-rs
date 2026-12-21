@@ -5,7 +5,7 @@
 //!
 //! Independent islands explore different regions of the search space;
 //! periodic migration re-injects found improvements, which typically speeds
-//! convergence compared to a single population of the same total size — at
+//! convergence compared to a single population of the same total size, at
 //! the cost of some duplicated work.
 //!
 //! # Example
@@ -30,16 +30,16 @@
 //!
 //! # Migration semantics
 //!
-//! A migration round replaces one *random* member of each receiving island
+//! A migration round replaces one random member of each receiving island
 //! with a clone of a donor's best individual (clones carry their cached
 //! fitness, which stays valid because fitness is a pure function of the
 //! genome). Implement [`Migrator`] for your own policy, or use the
 //! built-ins:
 //!
 //! - [`Clockwise`] (ring) and [`RandomAssignment`] (shuffled donors):
-//!   gate *per island*, replace a *random* member.
+//!   gate per island, replace a random member.
 //! - [`FullyConnected`], [`Hypercube`], [`RandomGraph`], [`Star`]: gate
-//!   the *whole round* with one draw, replace the receiver's *worst*
+//!   the whole round with one draw, replace the receiver's worst
 //!   member.
 //!
 //! All of them can be mixed with [`MetaMigration`].
@@ -93,8 +93,8 @@ impl<'a, G: Genome> IslandView<'a, G> {
 /// migration round.
 ///
 /// `bests` holds, in island order, a clone of each island's fittest
-/// individual *before* the round; `islands` are the populations to modify,
-/// in the same order. Replacements are gated per island by the RNG draw —
+/// individual before the round; `islands` are the populations to modify,
+/// in the same order. Replacements are gated per island by the RNG draw;
 /// implementations decide the policy (who receives what, and where the
 /// immigrant lands).
 pub trait Migrator<G: Genome, R: Rng>: fmt::Debug + Send + Sync {
@@ -103,7 +103,7 @@ pub trait Migrator<G: Genome, R: Rng>: fmt::Debug + Send + Sync {
 }
 
 /// Clockwise migration: every island receives the best individual of its
-/// **left** neighbour (ring topology), replacing a random member of the
+/// left neighbour (ring topology), replacing a random member of the
 /// receiving island with probability `probability`.
 ///
 /// With `probability = 1.0` each island's best is propagated around the
@@ -153,7 +153,7 @@ impl<G: Genome, R: Rng> Migrator<G, R> for Clockwise {
 }
 
 /// Random migration: the donors (each island's best individual) are shuffled
-/// and dealt out — island `i` receives `shuffled[i]`, replacing a random
+/// and dealt out: island `i` receives `shuffled[i]`, replacing a random
 /// member with probability `probability`.
 ///
 /// Unlike [`Clockwise`], the donor graph changes every round.
@@ -201,8 +201,8 @@ impl<G: Genome, R: Rng> Migrator<G, R> for RandomAssignment {
     }
 }
 
-/// Fully connected migration: every island's best is sent to **every**
-/// other island, each receiver dropping its *worst* member.
+/// Fully connected migration: every island's best is sent to every
+/// other island, each receiver dropping its worst member.
 ///
 /// The whole round is gated by a single probability draw (unlike
 /// [`Clockwise`] / [`RandomAssignment`], which gate per island).
@@ -253,9 +253,9 @@ impl<G: Genome, R: Rng> Migrator<G, R> for FullyConnected {
 
 /// Hypercube migration: for `2^d` islands, every island sends its best to
 /// the `d` islands whose IDs differ from its own in exactly one binary
-/// bit; each receiver drops its *worst* member.
+/// bit; each receiver drops its worst member.
 ///
-/// When the island count is **not** a power of two, the round falls back
+/// When the island count is not a power of two, the round falls back
 /// to [`Clockwise`] (ring) so gene flow is preserved. The whole round is
 /// gated by a single probability draw.
 #[derive(Clone, Copy, Debug)]
@@ -309,7 +309,7 @@ impl<G: Genome, R: Rng> Migrator<G, R> for Hypercube {
 
 /// Random graph migration: each round, every ordered island pair is
 /// connected independently with probability ½ (no self-links), and every
-/// connected pair exchanges its best — receivers drop their *worst*
+/// connected pair exchanges its best; receivers drop their worst
 /// member. The graph is redrawn every round.
 ///
 /// The whole round is gated by a single probability draw.
@@ -361,8 +361,8 @@ impl<G: Genome, R: Rng> Migrator<G, R> for RandomGraph {
 }
 
 /// Star connected migration: each round, one island is chosen uniformly
-/// at random as **hub**; the hub's best is sent to every other island,
-/// each receiver dropping its *worst* member.
+/// at random as hub; the hub's best is sent to every other island,
+/// each receiver dropping its worst member.
 ///
 /// The whole round is gated by a single probability draw.
 #[derive(Clone, Copy, Debug)]
@@ -468,11 +468,11 @@ impl<G: Genome, R: Rng> Migrator<G, R> for MetaMigration<G, R> {
 ///
 /// Each island gets its own RNG stream (derived from `rng` via
 /// [`SeedableRng`]), its own copy of the fitness function (which must be
-/// [`Clone`] — every closure capturing cloneable data is), and its own
+/// [`Clone`], as every closure capturing cloneable data is), and its own
 /// operator configuration via [`configure`](Self::configure).
 ///
 /// The island model is an [`Iterator`] of merged [`Generation`]s: generation
-/// 0 is the initial split, every later generation shows *all* islands after
+/// 0 is the initial split, every later generation shows all islands after
 /// one synchronized step (post-migration when a round was due). Termination
 /// conditions see the merged view, so [`max_generations`](Self::max_generations)
 /// counts synchronized generations across all islands.
@@ -537,7 +537,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
         }
     }
 
-    /// Configure **every** island's evolver with `f`.
+    /// Configure every island's evolver with `f`.
     ///
     /// The closure runs once per island, so operators constructed inside it
     /// (e.g. `Tournament::new(3)`) are per-island instances:
@@ -586,7 +586,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
         self
     }
 
-    /// Add a termination condition, checked against the **merged**
+    /// Add a termination condition, checked against the merged
     /// generation after every synchronized step. The run stops as soon as
     /// any condition fires.
     #[must_use]
@@ -785,7 +785,7 @@ where
     F: Fn(&G) -> f64 + Send + Sync,
     R: Send,
 {
-    /// Advance every island by one generation **in parallel** (rayon),
+    /// Advance every island by one generation in parallel (rayon),
     /// migrating when due, and return the merged generation.
     fn step(&mut self) -> Generation<G> {
         if self.index > 0 {
@@ -1035,7 +1035,7 @@ mod tests {
         let donors = bests(&pops); // 1.0, 2.0, 3.0
         Hypercube::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
 
-        // 3 islands: ring fallback — island i receives island i-1's best
+        // 3 islands: ring fallback; island i receives island i-1's best
         // (positions are random, membership is not).
         assert!(pops[0].individuals().iter().any(|i| *i.objective() == 3.0));
         assert!(pops[1].individuals().iter().any(|i| *i.objective() == 1.0));
@@ -1071,7 +1071,7 @@ mod tests {
         let donors = bests(&pops);
         Star::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
 
-        // Exactly one island — the hub — is untouched; every other island
+        // Exactly one island, the hub, is untouched; every other island
         // gained a clone of the hub's best.
         let untouched: Vec<usize> = (0..3).filter(|&i| fitness(&pops[i]) == before[i]).collect();
         assert_eq!(untouched.len(), 1, "exactly one hub: {untouched:?}");
@@ -1122,8 +1122,8 @@ mod tests {
         let mut islands = views(&mut pops);
 
         Clockwise::new(1.0).migrate(&donors, &mut islands, &mut rng);
-        // Only one individual could have been replaced — by its own island's
-        // best — so the population is unchanged either way; the guard must
+        // Only one individual could have been replaced, by its own island's
+        // best, so the population is unchanged either way; the guard must
         // at least not panic and keep the size.
         assert_eq!(pops[0].len(), 2);
     }

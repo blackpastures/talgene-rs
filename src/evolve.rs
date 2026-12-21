@@ -3,7 +3,7 @@
 //!
 //! # The evolver as an iterator
 //!
-//! [`Evolver`] is a builder *and* an [`Iterator`]
+//! [`Evolver`] is a builder and an [`Iterator`]
 //! of [`Generation`]s. Generation 0 is the (already evaluated) starting
 //! population; every subsequent generation is bred from the previous one:
 //!
@@ -126,7 +126,7 @@ impl<G: Genome, O> Generation<G, O> {
     }
 
     /// Objective evaluations the engine had spent when this generation was
-    /// produced (offspring only — the initial population is evaluated by
+    /// produced (offspring only; the initial population is evaluated by
     /// the caller or by [`Evolver::random`] and is not counted).
     #[must_use]
     pub const fn evaluations(&self) -> usize {
@@ -195,13 +195,13 @@ impl<G: Genome> Generation<G, Vec<f64>> {
 
 /// A termination condition checked after every generation.
 ///
-/// Composable: the evolver stops as soon as *any* condition returns `true`.
+/// Composable: the evolver stops as soon as any condition returns `true`.
 /// Implement this trait for custom stopping rules, or use
 /// [`Evolver::stop_when`] with a [`StopWhen`] closure.
 ///
 /// The objective type `O` defaults to `f64` (the scalar case). Conditions
-/// that do not look at the objective — [`MaxGenerations`],
-/// [`MaxEvaluations`], [`SolutionFound`], [`StopWhen`] — work for every `O`;
+/// that do not look at the objective ([`MaxGenerations`],
+/// [`MaxEvaluations`], [`SolutionFound`], [`StopWhen`]) work for every `O`;
 /// conditions that do (`FitnessTarget`, `NoImprovement`) are scalar-only.
 pub trait StopCondition<G: Genome, O = f64>: Send + Sync {
     /// Whether evolution must stop after `generation`.
@@ -381,8 +381,8 @@ where
 /// The objective type `O` defaults to `f64` (the scalar case).
 /// Objective-specific results live in dedicated impl blocks:
 ///
-/// - `O = f64`: [`best`](Self::best) — the best individual ever seen.
-/// - `O = Vec<f64>`: [`front`](Self::front) — the final Pareto front.
+/// - `O = f64`: [`best`](Self::best), the best individual ever seen.
+/// - `O = Vec<f64>`: [`front`](Self::front), the final Pareto front.
 #[derive(Clone, Debug)]
 pub struct RunResult<G: Genome, O = f64> {
     generation: Generation<G, O>,
@@ -452,7 +452,7 @@ impl<G: Genome, O> RunResult<G, O> {
         self.generations_run
     }
 
-    /// Objective evaluations the run spent (offspring only — see
+    /// Objective evaluations the run spent (offspring only; see
     /// [`Generation::evaluations`]).
     #[must_use]
     pub const fn evaluations(&self) -> usize {
@@ -518,9 +518,9 @@ mod sealed {
 /// How the engine treats one objective type.
 ///
 /// [`Evolver`] is generic over the objective type `O`; this trait carries
-/// the objective-kind-specific parts of the engine — the default selector,
+/// the objective-kind-specific parts of the engine: the default selector,
 /// elite extraction, survivor selection, progress bookkeeping and result
-/// construction. It is **sealed**: implemented only for `f64` (scalar
+/// construction. It is sealed: implemented only for `f64` (scalar
 /// search, the default) and `Vec<f64>` (multi-objective search, see
 /// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver)).
 ///
@@ -620,7 +620,7 @@ impl Objective for f64 {
         _rng: &mut R,
     ) -> Population<G, Self> {
         // Scalar survival: elites first, then the bred offspring, truncated
-        // to the population size. The truncation is a safety net — breeding
+        // to the population size. The truncation is a safety net: breeding
         // already fills exactly `size` slots.
         let mut pool: Vec<Individual<G, Self>> = Vec::with_capacity(size);
         pool.extend(elites);
@@ -782,12 +782,12 @@ impl Objective for Vec<f64> {
     }
 }
 
-/// The genetic algorithm engine: a fluent builder *and* an iterator of
+/// The genetic algorithm engine: a fluent builder and an iterator of
 /// [`Generation`]s.
 ///
 /// `G` is the genome, `F` the objective function (`Fn(&G) -> O`, higher is
 /// better), `R` the random number generator and `O` the objective type.
-/// `O` defaults to `f64` — plain scalar evolution. Set `O = Vec<f64>` for
+/// `O` defaults to `f64` for plain scalar evolution. Set `O = Vec<f64>` for
 /// multi-objective search (the
 /// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver)
 /// alias): the engine then selects by dominance and preserves the Pareto
@@ -808,7 +808,7 @@ impl Objective for Vec<f64> {
 /// - `crossover_rate` / `mutation_rate`: `1.0` (operators fire whenever
 ///   configured).
 /// - Elitism: `0` (scalar); Pareto-front elitism on (vector).
-/// - Termination: none — an evolver without a condition runs forever; add
+/// - Termination: none; an evolver without a condition runs forever. Add
 ///   one with [`Evolver::max_generations`], [`Evolver::stop_on_solution`],
 ///   [`Evolver::stop_when`] or the objective-kind shorthands
 ///   ([`Evolver::stop_on_fitness`] and [`Evolver::stop_on_stagnation`] for
@@ -935,7 +935,7 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
     /// Update the crossover probability in place.
     ///
     /// Unlike the [`crossover_rate`](Self::crossover_rate) builder, this takes
-    /// `&mut self` so the rate can be changed between generations — the hook
+    /// `&mut self` so the rate can be changed between generations, the hook
     /// adaptive schemes such as
     /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
     ///
@@ -953,7 +953,7 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
     /// Update the mutation probability in place.
     ///
     /// Unlike the [`mutation_rate`](Self::mutation_rate) builder, this takes
-    /// `&mut self` so the rate can be changed between generations — the hook
+    /// `&mut self` so the rate can be changed between generations, the hook
     /// adaptive schemes such as
     /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
     ///
@@ -971,7 +971,7 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
     /// Add a termination condition. The run stops as soon as any condition
     /// fires.
     ///
-    /// Any [`StopCondition`] over the objective type works — including a
+    /// Any [`StopCondition`] over the objective type works, including a
     /// [`StopWhen`] closure over vector generations:
     ///
     /// ```
@@ -1031,13 +1031,13 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
         self
     }
 
-    /// Repair every bred offspring genome in place — after crossover and
-    /// mutation, before fitness evaluation.
+    /// Repair every bred offspring genome in place, after crossover and
+    /// mutation but before fitness evaluation.
     ///
     /// Use this to enforce genome invariants the operators can break (a
     /// segment-swap crossover on a permutation, say): this hook is where
     /// a [`Genome`]-level repair capability is applied. Elites and the
-    /// initial population are *not* repaired — they are assumed valid
+    /// initial population are not repaired; they are assumed valid
     /// already.
     ///
     /// ```
@@ -1101,7 +1101,7 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
         self.index = 1;
     }
 
-    /// Objective evaluations the evolver has spent so far (offspring only —
+    /// Objective evaluations the evolver has spent so far (offspring only;
     /// the initial population is evaluated by the caller or by
     /// [`Evolver::random`] and is not counted).
     #[must_use]
@@ -1163,14 +1163,14 @@ where
         genome
     }
 
-    /// Breed the next generation's *genomes* (no objective evaluation yet):
+    /// Breed the next generation's genomes (no objective evaluation yet):
     /// returns the elite individuals (surviving unchanged) plus the freshly
     /// bred, not-yet-evaluated genomes. Splitting breeding from evaluation
     /// lets the `rayon` feature evaluate the genomes in parallel.
     fn breed_genomes(&mut self) -> (Vec<Individual<G, O>>, Vec<G>) {
         let size = self.population.len();
         // Elites survive unchanged (dispatch: scalar keeps the fitness-ranked
-        // top; vector keeps none — survival there is front-based).
+        // top; vector keeps none, survival there is front-based).
         let elites = O::elites(&self.population, self.elitism.min(size));
 
         let mut genomes: Vec<G> = Vec::with_capacity(size - elites.len());
@@ -1646,7 +1646,7 @@ mod tests {
     #[test]
     fn repair_hook_constrains_bred_offspring() {
         // Bit 0 is "forbidden": fitness penalises it heavily, and the
-        // repair hook clears it on every bred genome — so no generation
+        // repair hook clears it on every bred genome, so no generation
         // may ever see a penalised best.
         let fitness = |g: &Bits| g.count_ones() as f64 - if g.genes()[0] { 1000.0 } else { 0.0 };
         let clear_bit0 = |g: &mut Bits| {

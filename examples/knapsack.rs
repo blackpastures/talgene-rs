@@ -9,7 +9,7 @@
 
 use talgene::prelude::*;
 
-// Penalty per unit of weight over capacity — heavy enough that any
+// Penalty per unit of weight over capacity, heavy enough that any
 // infeasible packing loses to every feasible one with positive value.
 const PENALTY: f64 = 10.0;
 

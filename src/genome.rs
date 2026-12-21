@@ -1,17 +1,17 @@
 //! Core genetic-representation traits.
 //!
 //! A genome in talgene is plain data: it carries no evolution logic of its own.
-//! Behaviour comes from *operators* ([`crate::operators`]) acting on genomes
+//! Behaviour comes from operators ([`crate::operators`]) acting on genomes
 //! through small capability traits:
 //!
-//! - [`Genome`] — the base marker: anything cloneable and shareable across
+//! - [`Genome`]: the base marker. Anything cloneable and shareable across
 //!   threads can be an individual in a population.
-//! - [`Seq`] — genomes whose genes form a sequence. Unlocks the whole
+//! - [`Seq`]: genomes whose genes form a sequence. Unlocks the whole
 //!   family of sequence operators (single/multi-point and uniform crossover,
 //!   swap/shuffle/inversion mutation, order-based permutation crossovers).
-//! - [`BitGenome`] — genomes with random-access bits. Unlocks bit-flip
+//! - [`BitGenome`]: genomes with random-access bits. Unlocks bit-flip
 //!   mutation.
-//! - [`Repairable`] — opt-in capability for genomes that can draw their
+//! - [`Repairable`]: opt-in capability for genomes that can draw their
 //!   own random genes and restore their invariants. Unlocks the
 //!   [`Redraw`](crate::operators::Redraw) mutator.
 //!
@@ -123,7 +123,7 @@ pub trait BitGenome: Genome {
 /// (permutations) also override [`repair_genes`](Self::repair_genes) so a
 /// redraw can never leave an invalid genome behind.
 ///
-/// [`Floats`](crate::Floats) deliberately does *not* implement this trait:
+/// [`Floats`](crate::Floats) deliberately does not implement this trait:
 /// it stores no bounds, so any default draw range would be arbitrary.
 /// Implement `Repairable` for such a genome with the domain your problem
 /// actually uses:
@@ -175,7 +175,7 @@ pub trait Repairable: Seq {
 
     /// Restore a gene sequence's invariants in place.
     ///
-    /// Called by the [`Redraw`](crate::operators::Redraw) mutator *before*
+    /// Called by the [`Redraw`](crate::operators::Redraw) mutator before
     /// the genome is rebuilt, so the sequence must satisfy
     /// [`Seq::from_genes`]'s contract when this returns. The default is a
     /// no-op, correct for genomes whose genes are valid in isolation.

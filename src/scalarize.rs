@@ -1,16 +1,16 @@
-//! Scalarization helpers: fold several objectives — or an objective plus
-//! constraint penalties — into the single `fitness` a [`Evolver`](crate::Evolver)
+//! Scalarization helpers: fold several objectives, or an objective plus
+//! constraint penalties, into the single `fitness` a [`Evolver`](crate::Evolver)
 //! maximizes.
 //!
-//! Scalarization is one way to handle *multi-objective* problems: combine the
+//! Scalarization is one way to handle multi-objective problems: combine the
 //! criteria up front into a single fitness and run an ordinary single-objective
 //! [`Evolver`](crate::Evolver). When the objectives genuinely conflict and you
 //! want the whole trade-off surface instead of one compromise, reach for the
 //! native Pareto machinery in [`crate::multiobjective`] instead. Two standard
 //! scalarization combinations are provided:
 //!
-//! - [`weighted_sum`] — a weighted linear combination of several objectives.
-//! - [`penalize`] — subtracts a weight times a violation score from an
+//! - [`weighted_sum`]: a weighted linear combination of several objectives.
+//! - [`penalize`]: subtracts a weight times a violation score from an
 //!   objective, turning a constraint into part of the fitness landscape.
 //!
 //! Both return a plain `Fn(&G) -> f64` closure, so the result drops straight
@@ -56,8 +56,8 @@ use std::fmt;
 ///
 /// The returned closure evaluates
 /// `fitness(g) = Σᵢ weights[i] · objectives[i](g)`. Objectives follow
-/// talgene's *maximize* convention: a larger objective value should mean a
-/// better genome. To fold in a *minimization* objective, negate it first (see
+/// talgene's maximize convention: a larger objective value should mean a
+/// better genome. To fold in a minimization objective, negate it first (see
 /// [`minimize`](crate::minimize)) or give its weight a sign that reflects the
 /// trade-off.
 ///
@@ -72,7 +72,7 @@ use std::fmt;
 ///
 /// The returned closure copies the objective references (and the weights) out
 /// of the slices, so it only depends on the `dyn Fn` objects themselves living
-/// long enough — not on the input slices.
+/// long enough, not on the input slices.
 pub fn weighted_sum<'a, G>(
     objectives: &[&'a dyn Fn(&G) -> f64],
     weights: &[f64],
@@ -107,12 +107,12 @@ pub fn weighted_sum<'a, G>(
 /// The returned closure evaluates
 /// `fitness(g) = objective(g) - weight · violation(g)`, where `violation(g)`
 /// is expected to return `0.0` for feasible genomes and a positive amount for
-/// infeasible ones (the helper does not clamp — the violation function owns
+/// infeasible ones (the helper does not clamp; the violation function owns
 /// that convention). `weight` controls how heavily violations are punished:
 /// large weights push the search hard toward feasibility, small weights let
 /// the objective dominate.
 ///
-/// Both functions follow talgene's *maximize* convention for the objective;
+/// Both functions follow talgene's maximize convention for the objective;
 /// the violation term is always subtracted.
 ///
 /// # Panics

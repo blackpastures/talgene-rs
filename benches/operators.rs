@@ -13,7 +13,7 @@ use std::hint::black_box;
 use criterion::{Criterion, criterion_group, criterion_main};
 use talgene::prelude::*;
 
-/// Operations per measured iteration — keeps per-call overhead small
+/// Operations per measured iteration, keeping per-call overhead small
 /// relative to the operator itself.
 const OPS: usize = 256;
 

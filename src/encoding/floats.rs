@@ -6,11 +6,11 @@ use crate::genome::{Genome, Seq};
 
 /// A sequence of `f64` genes for continuous (real-coded) optimization.
 ///
-/// Bounds are *not* stored: [`Self::random_range`] seeds genes inside
+/// Bounds are not stored: [`Self::random_range`] seeds genes inside
 /// `[lo, hi)`, but operators such as
 /// [`Gaussian`](crate::operators::Gaussian) mutation may push genes outside
 /// any domain. Handle out-of-domain values in the fitness function (penalty
-/// method) or clamp them explicitly — see the `scalarize` module.
+/// method) or clamp them explicitly; see the `scalarize` module.
 ///
 /// ```
 /// use talgene::prelude::*;

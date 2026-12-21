@@ -1,9 +1,9 @@
 //! Adaptive operator probabilities driven by population diversity.
 //!
 //! A genetic algorithm that mixes too little mutation stagnates in a local
-//! optimum; one that mixes too much never converges. Measuring how *diverse*
-//! the population is — the mean [Hamming distance](https://en.wikipedia.org/wiki/Hamming_distance)
-//! between its genomes — gives a cheap signal for steering the crossover and
+//! optimum; one that mixes too much never converges. Measuring how diverse
+//! the population is (the mean [Hamming distance](https://en.wikipedia.org/wiki/Hamming_distance)
+//! between its genomes) gives a cheap signal for steering the crossover and
 //! mutation rates while the run is in flight.
 //!
 //! [`average_hamming_distance`] measures that diversity (a fraction in
@@ -74,10 +74,10 @@ use crate::individual::{Individual, Population};
 ///
 /// The result is the fraction of differing gene positions summed over all
 /// unordered pairs of individuals, divided by the number of positions each
-/// pair shares — a diversity score in `[0, 1]`. `0.0` means every genome is
+/// pair shares, a diversity score in `[0, 1]`. `0.0` means every genome is
 /// identical; `1.0` means every pair differs at every position.
 ///
-/// Requires every genome to be a [`Seq`] of the **same length** (genes only
+/// Requires every genome to be a [`Seq`] of the same length (genes only
 /// need [`PartialEq`] to be compared). Returns `None` when the population
 /// holds fewer than two individuals, has empty genomes, or mixes genome
 /// lengths.

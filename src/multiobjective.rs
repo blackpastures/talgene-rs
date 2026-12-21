@@ -1,22 +1,22 @@
 //! Native multi-objective evolution: Pareto dominance, front utilities,
 //! Pareto selectors, and the [`MultiObjectiveEvolver`] alias.
 //!
-//! Talgene represents several objectives with the *generalized*
+//! Talgene represents several objectives with the generalized
 //! [`Individual`]/[`Population`] types: pass a vector objective type (here
 //! `Vec<f64>`) instead of the scalar default `f64`, and the same genomes,
-//! crossover and mutation operators keep working — they are fitness-agnostic.
+//! crossover and mutation operators keep working; they are fitness-agnostic.
 //! Ranking, on the other hand, is inherently different: instead of one scalar
-//! fitness there is **Pareto dominance**. This module provides the Pareto
+//! fitness there is Pareto dominance. This module provides the Pareto
 //! machinery and the [`MultiObjectiveEvolver`] alias, which specializes the
 //! [`Evolver`] engine to `O = Vec<f64>`: the engine
 //! internals dispatch on the objective type (selection by dominance, Pareto
-//! front survival) — there is no separate multi-objective engine.
+//! front survival); there is no separate multi-objective engine.
 //!
 //! # Quick start
 //!
-//! Two *conflicting* objectives over a bitset: reward the set bits **and** the
-//! zero bits. Higher is better for both, so no single genome wins outright —
-//! the run converges to a *front* of trade-off solutions.
+//! Two conflicting objectives over a bitset: reward the set bits and the
+//! zero bits. Higher is better for both, so no single genome wins outright:
+//! the run converges to a front of trade-off solutions.
 //!
 //! ```
 //! use talgene::multiobjective::{MultiObjectiveEvolver, ParetoTournament};
@@ -45,8 +45,8 @@
 //! # Pareto utilities
 //!
 //! [`dominates`], [`pareto_front_indices`], [`pareto_front`] and
-//! [`pareto_front_of`] implement the standard *maximization* convention (an
-//! objective value is better when larger — the same convention as the scalar
+//! [`pareto_front_of`] implement the standard maximization convention (an
+//! objective value is better when larger, the same convention as the scalar
 //! [`Evolver`], so negate minimization objectives with
 //! [`minimize`](crate::minimize) per component).
 //!
@@ -58,21 +58,21 @@
 //!
 //! # Design notes
 //!
-//! - **Selectors return one parent.** Every selector here yields a
+//! - Selectors return one parent. Every selector here yields a
 //!   single parent ranked by dominance: [`FrontSelector`] picks uniformly
 //!   among the individuals on the current front, and [`ParetoTournament`]
 //!   runs dominance tournaments.
-//! - **Pareto-front elitism by default.** The Pareto front of parents and
+//! - Pareto-front elitism by default. The Pareto front of parents and
 //!   offspring is preserved every generation (`pareto_elitism(true)`, the
 //!   default); `pareto_elitism(false)` lets the bred offspring simply
 //!   replace the population.
-//! - **Exact dominance.** Dominance is compared exactly, with no
+//! - Exact dominance. Dominance is compared exactly, with no
 //!   tolerance: duplicate objective vectors never dominate each other, so
 //!   all copies stay on the front.
-//! - **Uniform front truncation.** When the front exceeds the population
+//! - Uniform front truncation. When the front exceeds the population
 //!   size it is subsampled uniformly; there is no NSGA-II crowding
 //!   distance.
-//! - **Any selector.** [`MultiObjectiveEvolver`] accepts any vector
+//! - Any selector. [`MultiObjectiveEvolver`] accepts any vector
 //!   [`Selector`] and defaults to [`ParetoTournament`] of size 2.
 
 use rand::Rng;
@@ -82,9 +82,9 @@ use crate::genome::Genome;
 use crate::individual::{Individual, Population};
 use crate::operators::Selector;
 
-/// Whether `a` *dominates* `b` under the maximization convention: `a` is at
-/// least as good as `b` on **every** objective and strictly better on **at
-/// least one**.
+/// Whether `a` dominates `b` under the maximization convention: `a` is at
+/// least as good as `b` on every objective and strictly better on at
+/// least one.
 ///
 /// Vectors of different lengths never dominate (the comparison is undefined).
 ///
@@ -103,7 +103,7 @@ pub fn dominates(a: &[f64], b: &[f64]) -> bool {
         && a.iter().zip(b).any(|(x, y)| x > y)
 }
 
-/// Indices of the **non-dominated** points (the Pareto front), in ascending
+/// Indices of the non-dominated points (the Pareto front), in ascending
 /// order, under the maximization convention of [`dominates`].
 ///
 /// A finite, non-empty set always has at least one non-dominated point, so the
@@ -111,7 +111,7 @@ pub fn dominates(a: &[f64], b: &[f64]) -> bool {
 /// other, so duplicates all appear on the front.
 ///
 /// NaN caveat: NaN never compares `>=`/`>`, so an objective vector carrying NaN
-/// is dominated by nothing and **always** lands on the front. Avoid NaN
+/// is dominated by nothing and always lands on the front. Avoid NaN
 /// objectives (e.g. repair or penalize them in the fitness function).
 ///
 /// ```
@@ -184,7 +184,7 @@ pub(crate) fn pareto_front_of_pool<'a, G: Genome>(
 }
 
 /// Pareto tournament selection: pick `size` random contenders, then a random
-/// one of those on the *contestants'* Pareto front.
+/// one of those on the contestants' Pareto front.
 ///
 /// This is the multi-objective analogue of [`Tournament`](crate::operators::Tournament): larger `size`
 /// increases selection pressure. A tournament of one contestant degenerates to
@@ -228,7 +228,7 @@ impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoTournament {
             .iter()
             .map(|&idx| individuals[idx].objective().clone())
             .collect();
-        // Pareto front *within the contenders* (local indices `0..k`); a single
+        // Pareto front within the contenders (local indices `0..k`); a single
         // non-dominated point always remains, so the front is never empty.
         let front = pareto_front_indices(&objectives);
         let pick = front[rng.random_range(0..front.len())];
@@ -262,10 +262,10 @@ impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for FrontSelector {
 ///
 /// `G` is the genome, `F` the vector objective (`Fn(&G) -> Vec<f64>`, every
 /// component maximized), `R` the random number generator. The engine is the
-/// very same [`Evolver`] — same builders, same
-/// iteration, same `run` — with the objective-kind behavior selected for
-/// `Vec<f64>`: selection defaults to [`ParetoTournament`] of size 2, and
-/// survivor selection preserves the **Pareto front** of parents and offspring
+/// very same [`Evolver`]: same builders, same
+/// iteration, same `run`, with the objective-kind behavior selected for
+/// `Vec<f64>`. Selection defaults to [`ParetoTournament`] of size 2, and
+/// survivor selection preserves the Pareto front of parents and offspring
 /// instead of the top-`n` by fitness (see `pareto_elitism` on the evolver).
 pub type MultiObjectiveEvolver<G, F, R> = Evolver<G, F, R, Vec<f64>>;
 
@@ -648,7 +648,7 @@ mod tests {
 
     #[test]
     fn population_advances_between_generations() {
-        // Regression: the breeding stock must be the *previous* generation.
+        // Regression: the breeding stock must be the previous generation.
         // If the engine failed to store each next population, every
         // generation would breed from the frozen starting population.
         let mut evolver = MultiObjectiveEvolver::random(

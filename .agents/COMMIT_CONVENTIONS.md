@@ -11,7 +11,7 @@ Format: `type: Capitalized description`
 - The description starts with an uppercase letter.
 - The description starts with a transitive verb in the imperative mood
   stating what the commit introduces (`Add` is the ordinary choice; pick a
-  better-fitting verb when one exists — e.g. `Initialize`, `Exercise`,
+  better-fitting verb when one exists, e.g. `Initialize`, `Exercise`,
   `Expand`).
 - Keep the subject concise (preferably under ~72 characters).
 - Don't merely repeat the type as a noun phrase.

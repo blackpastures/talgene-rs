@@ -1,9 +1,9 @@
 //! Built-in genome encodings.
 //!
-//! - [`Bits`] — a bit vector (`Vec<bool>`), for binary-encoded genomes.
-//! - [`Permutation`] — a permutation of `0..n`, for ordering problems
+//! - [`Bits`]: a bit vector (`Vec<bool>`), for binary-encoded genomes.
+//! - [`Permutation`]: a permutation of `0..n`, for ordering problems
 //!   (TSP, assignment, QAP…).
-//! - [`Floats`] — a vector of `f64`, for continuous domains.
+//! - [`Floats`]: a vector of `f64`, for continuous domains.
 //!
 //! All three implement [`Seq`](crate::genome::Seq) (and [`Bits`] additionally
 //! implements [`BitGenome`](crate::genome::BitGenome)), so every matching

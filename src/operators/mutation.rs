@@ -1,7 +1,7 @@
 //! Mutation operators.
 //!
-//! Every mutation implements [`Mutator`] and returns a *mutated copy* of
-//! the genome — the input is never touched, which keeps breeding safe for
+//! Every mutation implements [`Mutator`] and returns a mutated copy of
+//! the genome; the input is never touched, which keeps breeding safe for
 //! parallel evaluation.
 
 use rand::Rng;
@@ -12,7 +12,7 @@ use crate::genome::{BitGenome, Genome, Repairable, Seq};
 
 /// Produces a mutated copy of a genome.
 ///
-/// The RNG type `R` is a *trait parameter* (not a generic method), keeping
+/// The RNG type `R` is a trait parameter (not a generic method), keeping
 /// the trait object-safe: the evolver stores mutators as
 /// `Box<dyn Mutator<G, R> + Send + Sync>`.
 pub trait Mutator<G: Genome, R: Rng>: std::fmt::Debug {
@@ -136,7 +136,7 @@ impl<G: Seq, R: Rng> Mutator<G, R> for Inversion {
 
 /// Gaussian mutation: adds `N(0, sigma)` noise to every gene.
 ///
-/// For continuous (real-coded) genomes. Bounds are not enforced — handle
+/// For continuous (real-coded) genomes. Bounds are not enforced; handle
 /// out-of-domain values in the fitness function (penalty method) or clamp
 /// with [`Floats::clamp_to`](crate::encoding::Floats::clamp_to).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -179,14 +179,14 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Gaussian {
 
 /// Polynomial mutation for real-coded genomes.
 ///
-/// Perturbs **one** uniformly chosen gene per call: the new value is
+/// Perturbs one uniformly chosen gene per call: the new value is
 /// drawn from the polynomial probability distribution of index `eta`
 /// around the current value (larger `eta` means smaller, more local
 /// perturbations) and clamped into the scalar bounds. The perturbation
 /// depends only on the draw, not on where the gene sits inside the
 /// bounds. All genes are clamped into the bounds up front, so
-/// out-of-domain input still yields a valid perturbation — and a result
-/// that is entirely within the bounds — rather than leaving
+/// out-of-domain input still yields a valid perturbation, and a result
+/// that is entirely within the bounds, rather than leaving
 /// out-of-range genes silently unchanged.
 ///
 /// Following Deb's polynomial mutation (K. Deb, *Multi-Objective
@@ -201,7 +201,7 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Gaussian {
 ///
 /// applied as `x + δ·(upper − lower)` and then clamped.
 ///
-/// Bounds are *scalar* in this version; for per-gene bounds, wrap the
+/// Bounds are scalar in this version; for per-gene bounds, wrap the
 /// operator or clamp with
 /// [`Floats::clamp_to`](crate::encoding::Floats::clamp_to).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -276,13 +276,13 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Polynomial {
 /// "random gene" is and can restore its invariants: [`Bits`](crate::Bits)
 /// and [`Permutation`](crate::Permutation) implement it out of the box.
 /// For genomes with structural invariants,
-/// [`Repairable::repair_genes`] runs *before* the offspring is rebuilt, so
+/// [`Repairable::repair_genes`] runs before the offspring is rebuilt, so
 /// the result is always valid. On a permutation the redrawn value
 /// necessarily duplicates an existing gene, so repair relocates that gene
 /// too: the child differs from the parent at most at the two affected
 /// positions (and not at all when repair restores the original).
 ///
-/// Like every mutator here, [`Redraw`] carries no probability of its own —
+/// Like every mutator here, [`Redraw`] carries no probability of its own;
 /// pair it with [`Evolver::mutation_rate`](crate::evolve::Evolver::mutation_rate).
 ///
 /// ```
@@ -533,8 +533,8 @@ mod tests {
         // End-to-end: a user-built population entirely outside the bounds
         // gets pulled into them. Generation 0 is the pre-breed initial
         // population (the evolver never repairs it), so the contract is
-        // checked from generation 1 onward: every bred individual — and
-        // therefore every evaluated genome — is finite and in bounds.
+        // checked from generation 1 onward: every bred individual, and
+        // therefore every evaluated genome, is finite and in bounds.
         let pop = Population::new(
             (0..12)
                 .map(|_| Individual::new(Floats::new(vec![-9.0, -3.0, 12.0]), 0.0))
@@ -617,11 +617,11 @@ mod tests {
 
     #[test]
     fn redraw_keeps_permutations_valid() {
-        // Regression: the offspring must be repaired *before* rebuilding,
+        // Regression: the offspring must be repaired before rebuilding,
         // or Permutation::from_genes would debug_assert on the duplicate.
         //
         // A redrawn value always collides with the gene it duplicates,
-        // and repair relocates that gene to the only missing slot — so a
+        // and repair relocates that gene to the only missing slot, so a
         // collision costs two differing positions (the redrawn one and
         // the displaced one); a redraw equal to the old gene costs none.
         let mut rng = StdRng::seed_from_u64(12);

@@ -9,7 +9,7 @@ use crate::genome::{BitGenome, Genome, Repairable, Seq};
 /// The canonical binary encoding: it implements both [`Seq`] (so every
 /// sequence operator works with it) and [`BitGenome`] (for bit-oriented
 /// mutation). Convenience methods for the operations binary GAs care about
-/// most — [`Self::count_ones`], [`Self::hamming`] — are provided.
+/// most ([`Self::count_ones`], [`Self::hamming`]) are provided.
 ///
 /// ```
 /// use talgene::prelude::*;

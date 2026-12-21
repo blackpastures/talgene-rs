@@ -18,8 +18,8 @@ use crate::genome::{Genome, Repairable, Seq};
 /// [`debug_assert`]s at construction and in debug builds of tests;
 /// [`Self::is_valid`] can be checked explicitly in release builds.
 ///
-/// Note: with the `serde` feature, deserialization does *not* re-check
-/// validity — run [`Self::is_valid`] on data from an untrusted source.
+/// Note: with the `serde` feature, deserialization does not re-check
+/// validity; run [`Self::is_valid`] on data from an untrusted source.
 ///
 /// ```
 /// use talgene::prelude::*;

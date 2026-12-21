@@ -33,7 +33,7 @@
 //!
 //! - [`Genome`] (and the capability traits [`Seq`] / [`BitGenome`]): plain
 //!   data. Genomes carry no evolution logic of their own.
-//! - [`Individual`] / [`Population`]: a genome paired with its *cached*
+//! - [`Individual`] / [`Population`]: a genome paired with its cached
 //!   fitness. Fitness is computed once and never re-evaluated by selection
 //!   or comparisons.
 //! - [Operators](operators): [`Selector`], [`Crossover`] and [`Mutator`]
@@ -43,12 +43,12 @@
 //!   half-uniform, cycle, prefix-order, order-based, arithmetic, blend,
 //!   SBX) and mutation (bit-flip, swap, shuffle, inversion, Gaussian,
 //!   polynomial, random redraw).
-//! - [`Evolver`]: a fluent builder *and* an [`Iterator`] of
+//! - [`Evolver`]: a fluent builder and an [`Iterator`] of
 //!   [`Generation`]s, with composable termination [`StopCondition`]s.
-//! - [`SteadyStateEvolver`]: the steady-state engine — breeds one small
-//!   family per step and replaces only the worst members of the
-//!   population, instead of whole generations.
-//! - [`Islands`]: the island model — several [`Evolver`]s evolving
+//! - [`SteadyStateEvolver`]: the steady-state engine, breeding one small
+//!   family per step and replacing only the worst members of the
+//!   population instead of whole generations.
+//! - [`Islands`]: the island model, several [`Evolver`]s evolving
 //!   independent populations in lockstep, exchanging their best individuals
 //!   through a [`Migrator`] (ring, random, fully connected, hypercube,
 //!   random-graph, star topologies; [`MetaMigration`] to mix) every few
@@ -62,10 +62,10 @@
 //!   [`WeightedSum`](scalarize::WeightedSum)) or constraint penalties
 //!   ([`penalize`](scalarize::penalize)) into the single fitness an
 //!   [`Evolver`] maximizes.
-//! - **Native multi-objective** ([Pareto evolution](multiobjective)): when the
-//!   objectives genuinely conflict, carry a *vector* objective
+//! - Native multi-objective ([Pareto evolution](multiobjective)): when the
+//!   objectives genuinely conflict, carry a vector objective
 //!   (`Individual<G, Vec<f64>>`) and let [`MultiObjectiveEvolver`] preserve the
-//!   **Pareto front** instead of scalarizing — with [`ParetoTournament`] and
+//!   Pareto front instead of scalarizing, with [`ParetoTournament`] and
 //!   [`FrontSelector`] selectors plus [`dominates`](multiobjective::dominates) /
 //!   [`pareto_front`](multiobjective::pareto_front) utilities.
 //!
@@ -78,7 +78,7 @@
 //!
 //! ## Minimizing?
 //!
-//! Talgene always *maximizes* fitness. For minimization objectives, negate
+//! Talgene always maximizes fitness. For minimization objectives, negate
 //! them with [`minimize`]:
 //!
 //! ```
@@ -90,10 +90,10 @@
 //!
 //! ## Feature flags
 //!
-//! - **`rayon`** — evaluates each generation's offspring in parallel,
+//! - **`rayon`**: evaluates each generation's offspring in parallel,
 //!   enables `Population::evaluate_par`, and steps the [`Islands`] in
 //!   parallel. The fitness function must then be `Send + Sync`.
-//! - **`serde`** — derives `Serialize`/`Deserialize` for the built-in
+//! - **`serde`**: derives `Serialize`/`Deserialize` for the built-in
 //!   encodings ([`Bits`], [`Permutation`], [`Floats`]) plus [`Individual`]
 //!   and [`Population`], so runs and populations can be saved and resumed.
 
@@ -130,9 +130,9 @@ pub use crate::operators::{
 };
 pub use crate::steady_state::SteadyStateEvolver;
 
-/// Adapt a **minimization** objective into talgene's maximize convention.
+/// Adapt a minimization objective into talgene's maximize convention.
 ///
-/// Talgene always treats *higher* fitness as better. Wrap a cost function
+/// Talgene always treats higher fitness as better. Wrap a cost function
 /// (lower is better) with [`minimize`] to negate it:
 ///
 /// ```

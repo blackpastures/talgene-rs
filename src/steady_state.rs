@@ -1,15 +1,15 @@
 //! Steady-state evolution: replace a few individuals per step instead of
 //! whole generations.
 //!
-//! The [`Evolver`](crate::Evolver) is *generational*: each generation
+//! The [`Evolver`](crate::Evolver) is generational: each generation
 //! breeds a full replacement population, evaluates it, and swaps it in.
-//! The [`SteadyStateEvolver`] in this module is *steady-state*: every
+//! The [`SteadyStateEvolver`] in this module is steady-state: every
 //! step selects a small pair of parents, breeds one or two children,
 //! evaluates them, and replaces only the `replace_size` least-fit members
 //! of the population.
 //!
 //! Steady-state runs converge faster in wall-clock terms because the
-//! initial investment in a full generation is never made — each child is
+//! initial investment in a full generation is never made: each child is
 //! evaluated against a population that already contains the best progress
 //! so far. The trade-off is less parallelism per step (only one or two
 //! fitness evaluations happen between replacements).
@@ -48,7 +48,7 @@ use crate::operators::{Crossover, Mutator, Random, Selector};
 /// children.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Replacement {
-    /// The least-fit individuals — the default, and the classic
+    /// The least-fit individuals, the default and the classic
     /// steady-state behaviour.
     Worst,
     /// The fittest individuals.
@@ -60,8 +60,8 @@ enum Replacement {
 /// A steady-state genetic algorithm: breed one small family per step and
 /// replace only the worst members of the population.
 ///
-/// The API mirrors [`Evolver`](crate::Evolver) — same selectors,
-/// crossovers, mutators, conditions and builders — so switching between the
+/// The API mirrors [`Evolver`](crate::Evolver): same selectors,
+/// crossovers, mutators, conditions and builders, so switching between the
 /// two is usually a one-word change. The behavioural differences:
 ///
 /// - one step breeds exactly one family (a selected pair; without a
@@ -74,11 +74,11 @@ enum Replacement {
 ///   [`replace_worst`](Self::replace_worst) (default),
 ///   [`replace_best`](Self::replace_best) or
 ///   [`replace_random`](Self::replace_random));
-/// - both parents come from the selection operator, drawn independently —
+/// - both parents come from the selection operator, drawn independently;
 ///   the two may coincide, exactly as in the generational
 ///   [`Evolver`](crate::Evolver);
 /// - there is no elitism knob: steady-state replacement is already
-///   elitist — the fittest individuals are never the replacement
+///   elitist, the fittest individuals are never the replacement
 ///   candidates unless the population is smaller than `replace_size`.
 ///
 /// Like [`Evolver`](crate::Evolver), this type carries no termination
@@ -92,15 +92,15 @@ enum Replacement {
 ///
 /// # Design notes
 ///
-/// - **Deterministic replacement policies.** Children replace the
+/// - Deterministic replacement policies. Children replace the
 ///   [`replace_worst`](Self::replace_worst) individuals by default;
 ///   [`replace_best`](Self::replace_best) and
 ///   [`replace_random`](Self::replace_random) are the alternatives. The
-///   policy is always explicit and deterministic — easier to reason about
+///   policy is always explicit and deterministic, easier to reason about
 ///   and to test than a stochastic one.
-/// - **Fixed family size.** Every step breeds one family from exactly two
+/// - Fixed family size. Every step breeds one family from exactly two
 ///   parents drawn through independent selection draws.
-/// - **Composable configuration.** Termination is the [`StopCondition`]
+/// - Composable configuration. Termination is the [`StopCondition`]
 ///   list shared with [`Evolver`](crate::Evolver), genome repair is the
 ///   [`repair`](Self::repair) hook, and worst-slot replacement uses a
 ///   deterministic `total_cmp` sort with index tie-breaks.
@@ -160,7 +160,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     ///
     /// Each step draws both parents through this operator with
     /// independent draws, exactly as the generational
-    /// [`Evolver`](crate::Evolver) does — the two parents of a family may
+    /// [`Evolver`](crate::Evolver) does; the two parents of a family may
     /// therefore coincide.
     #[must_use]
     pub fn select<S>(mut self, selector: S) -> Self
@@ -228,7 +228,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     /// Update the crossover probability in place.
     ///
     /// Unlike the [`crossover_rate`](Self::crossover_rate) builder, this
-    /// takes `&mut self` so the rate can be changed between steps — the
+    /// takes `&mut self` so the rate can be changed between steps, the
     /// hook adaptive schemes such as
     /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
     ///
@@ -246,7 +246,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     /// Update the mutation probability in place.
     ///
     /// Unlike the [`mutation_rate`](Self::mutation_rate) builder, this
-    /// takes `&mut self` so the rate can be changed between steps — the
+    /// takes `&mut self` so the rate can be changed between steps, the
     /// hook adaptive schemes such as
     /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
     ///
@@ -261,7 +261,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
         self.mutation_rate = rate;
     }
 
-    /// Replace the `size` *least-fit* individuals per step (the default),
+    /// Replace the `size` least-fit individuals per step (the default),
     /// or choose another target with [`replace_best`](Self::replace_best)
     /// / [`replace_random`](Self::replace_random).
     ///
@@ -280,7 +280,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
         self
     }
 
-    /// Replace the `size` *fittest* individuals per step.
+    /// Replace the `size` fittest individuals per step.
     ///
     /// The steady-state mirror of a survival-of-the-weakest scheme:
     /// useful as a stress test of selection pressure, or to keep the
@@ -297,7 +297,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
         self
     }
 
-    /// Replace `size` *randomly chosen* individuals per step, sampled
+    /// Replace `size` randomly chosen individuals per step, sampled
     /// without replacement.
     ///
     /// The least-biased steady-state policy: replacement position carries
@@ -327,7 +327,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     }
 
     /// Stop once the best fitness ever seen reaches `target` (a
-    /// *maximization* target; wrap with [`minimize`](crate::minimize) for
+    /// maximization target; wrap with [`minimize`](crate::minimize) for
     /// minimization problems).
     ///
     /// # Panics
@@ -384,8 +384,8 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
         self
     }
 
-    /// Repair hook: applied to every bred child *after* breeding and
-    /// *before* evaluation. Use it to enforce genome invariants the
+    /// Repair hook: applied to every bred child after breeding and
+    /// before evaluation. Use it to enforce genome invariants the
     /// operators may violate (e.g. clamping float genes back into
     /// bounds). The initial population is not repaired.
     #[must_use]
@@ -409,7 +409,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
         self.best_ever.as_ref()
     }
 
-    /// Fitness evaluations spent so far (children only — the initial
+    /// Fitness evaluations spent so far (children only; the initial
     /// population is evaluated by the caller or by
     /// [`Self::random`] and is not counted).
     #[must_use]
@@ -442,7 +442,7 @@ where
         let size = self.population.len();
         let replace = self.replace_size.min(size);
 
-        // Parents come from the selection operator, drawn independently —
+        // Parents come from the selection operator, drawn independently;
         // the two may coincide, exactly as in the generational Evolver.
         let parents: [Individual<G>; 2] = [
             self.selector
@@ -650,9 +650,9 @@ mod tests {
     /// 8-bit genomes.
     ///
     /// The genomes are weight-2 bit patterns, so any two differ in at
-    /// least two bits — a single-bit mutation can therefore never
+    /// least two bits; a single-bit mutation can therefore never
     /// recreate one of them, which the replacement tests rely on. Fitness
-    /// is set *arbitrarily* (distinct, `0..size`) so the worst and best
+    /// is set arbitrarily (distinct, `0..size`) so the worst and best
     /// are unambiguous; only bred children are re-evaluated with
     /// [`onemax`].
     fn toy(size: usize) -> SteadyStateEvolver<Bits, fn(&Bits) -> f64, StdRng> {
@@ -688,7 +688,7 @@ mod tests {
 
     #[test]
     fn selector_routes_both_parents() {
-        // Regression: the evolver must draw *both* parents through the
+        // Regression: the evolver must draw both parents through the
         // selection operator, not pick uniform indices itself.
         let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let mut e = toy(8).select(CountingSelector {
@@ -822,7 +822,7 @@ mod tests {
     #[test]
     fn repair_hook_applies_to_children() {
         // A two-individual population with `replace_worst(2)` replaces
-        // *both* slots in a single step (two children, two slots), so
+        // both slots in a single step (two children, two slots), so
         // after one step every individual is a repaired child. The hook
         // forces bit 0 on; individual 1 of `toy(2)` starts without it,
         // so the assertion is meaningful.

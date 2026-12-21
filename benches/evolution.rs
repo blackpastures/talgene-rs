@@ -1,4 +1,4 @@
-//! End-to-end throughput benchmarks: how long a *complete* GA run takes at
+//! End-to-end throughput benchmarks: how long a complete GA run takes at
 //! different problem scales and operator configurations, on a realistic
 //! workload. For per-operator costs see `operators.rs`.
 //!

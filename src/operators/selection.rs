@@ -22,15 +22,15 @@
 //!   positive.
 //! - [`Truncation`]: uniform pick among the `k` fittest individuals.
 //! - [`LinearRank`]: selection probability linear in fitness rank.
-//! - [`StochasticUniversal`]: one pointer of the classic *n*-point wheel;
-//!   call [`Selector::select`] *n* times per generation for the full
+//! - [`StochasticUniversal`]: one pointer of the classic `n`-point wheel;
+//!   call [`Selector::select`] `n` times per generation for the full
 //!   zero-variance behaviour.
 //! - [`Boltzmann`]: temperature-controlled selection; lower temperature
 //!   concentrates on the fittest.
 //! - [`ExponentialRank`]: probability exponentially decreasing in fitness
-//!   rank — scale-free selective pressure.
+//!   rank, scale-free selective pressure.
 //! - [`Neighborhood`]: fittest of a geometric neighbourhood of a random
-//!   individual — local exploitation, cluster diversity.
+//!   individual, for local exploitation and cluster diversity.
 
 use rand::Rng;
 
@@ -39,7 +39,7 @@ use crate::individual::{Individual, Population};
 
 /// Chooses one parent individual from a population.
 ///
-/// The RNG type `R` is a *trait parameter* (not a generic method), which
+/// The RNG type `R` is a trait parameter (not a generic method), which
 /// keeps the trait object-safe: the evolver stores selectors as
 /// `Box<dyn Selector<G, R> + Send + Sync>`.
 ///
@@ -52,7 +52,7 @@ pub trait Selector<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
     fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O>;
 }
 
-/// Uniform random selection — the evolver's default.
+/// Uniform random selection: the evolver's default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Random;
 
@@ -65,7 +65,7 @@ impl<G: Genome, R: Rng> Selector<G, R> for Random {
 
 /// Tournament selection: pick `size` random contenders, the fittest wins.
 ///
-/// Contenders are sampled *without* replacement, so a tournament at least
+/// Contenders are sampled without replacement, so a tournament at least
 /// as large as the population always yields the global fittest. `size = 1`
 /// degenerates to [`Random`]; larger values increase selection pressure.
 /// Sizes above the population size are clamped to it.
@@ -181,7 +181,7 @@ impl<G: Genome, R: Rng> Selector<G, R> for Truncation {
 /// ```
 ///
 /// with `high` for the fittest and `low` for the weakest (requires
-/// `high > low >= 0`). Fitness *values* never matter — only their order —
+/// `high > low >= 0`). Fitness values never matter, only their order,
 /// which makes this selector robust to wildly scaled or negative fitness.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinearRank {
@@ -240,11 +240,11 @@ impl<G: Genome, R: Rng> Selector<G, R> for LinearRank {
 }
 
 /// Stochastic universal sampling: one randomly positioned pointer of the
-/// classic *n*-point wheel.
+/// classic `n`-point wheel.
 ///
 /// The wheel is built over fitness sorted ascending (shifted positive);
-/// pointer *i* sits at `(i + U) * spacing` where `spacing = total / n`.
-/// Calling [`Selector::select`] *n* times per generation reproduces the
+/// pointer `i` sits at `(i + U) * spacing` where `spacing = total / n`.
+/// Calling [`Selector::select`] `n` times per generation reproduces the
 /// full zero-variance SUS behaviour (exactly one pick per wheel sector).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StochasticUniversal;
@@ -293,7 +293,7 @@ impl<G: Genome, R: Rng> Selector<G, R> for StochasticUniversal {
 /// Selection weight of an individual with fitness `f` is `exp((f - f_max) /
 /// temperature)`. Lower temperature ⇒ more exploitation of the fittest;
 /// very high temperature ⇒ approach uniform. The temperature is fixed per
-/// selector instance — for annealing, implement a stateful [`Selector`].
+/// selector instance; for annealing, implement a stateful [`Selector`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Boltzmann {
     temperature: f64,
@@ -338,9 +338,9 @@ impl<G: Genome, R: Rng> Selector<G, R> for Boltzmann {
 /// in the fitness rank.
 ///
 /// Individuals are ranked fittest-first; rank `r` (0 = fittest) gets weight
-/// `c_base^r`, normalized over the population. Only the *order* of fitness
-/// values matters — like [`LinearRank`] this is scale-free and robust to
-/// wildly scaled or negative fitness — but the pressure decays geometrically
+/// `c_base^r`, normalized over the population. Only the order of fitness
+/// values matters; like [`LinearRank`] this is scale-free and robust to
+/// wildly scaled or negative fitness, but the pressure decays geometrically
 /// instead of linearly, so `c_base` near 1 spreads pressure thinly across
 /// many ranks while `c_base` near 0 concentrates it on the top few.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -396,7 +396,7 @@ impl<G: Genome, R: Rng> Selector<G, R> for ExponentialRank {
 /// `n_nearest` closest individuals (the seed itself included), and returns
 /// the fittest of that neighbourhood.
 ///
-/// This emphasises *local* structure: selection favours individuals that
+/// This emphasises local structure: selection favours individuals that
 /// are good inside their dense region, which promotes diversity within
 /// clusters at the risk of missing globally optimal solutions.
 ///
@@ -759,7 +759,7 @@ mod tests {
         // A sits right next to it. Every draw must return B.
         let pop = float_pop(&[
             ([0.0, 0.0], 1.0),    // A
-            ([0.01, 0.0], 9.0),   // B — fittest
+            ([0.01, 0.0], 9.0),   // B, fittest
             ([5.0, 0.0], 2.0),    // C
             ([50.0, 0.0], 3.0),   // D
             ([500.0, 0.0], 0.5),  // E

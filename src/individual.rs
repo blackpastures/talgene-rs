@@ -8,17 +8,17 @@ use crate::genome::Genome;
 
 /// A genome paired with its evaluated objective.
 ///
-/// The objective type `O` defaults to `f64` — the scalar, single-objective
+/// The objective type `O` defaults to `f64`, the scalar, single-objective
 /// case talgene has always had. Pass a vector type (e.g. `Vec<f64>`) to carry
 /// several objectives for native multi-objective search (see
 /// [`crate::multiobjective`]).
 ///
-/// The objective is computed **once** (at construction or evaluation) and
+/// The objective is computed once (at construction or evaluation) and
 /// cached: selection, elitism and comparisons never re-evaluate the objective
 /// function.
 ///
-/// For the scalar case (`O = f64`) higher is always better — for minimization
-/// problems, negate the objective (see [`crate::minimize`]) — and [`Ord`] is
+/// For the scalar case (`O = f64`) higher is always better (for minimization
+/// problems, negate the objective, see [`crate::minimize`]), and [`Ord`] is
 /// derived from it (descending: the fittest sorts last in ascending order,
 /// i.e. `sort()` puts the best individual at the end). `NaN` objectives
 /// compare as equal. Vector objectives have no total order; use the Pareto
@@ -88,7 +88,7 @@ impl<G: Genome> Ord for Individual<G, f64> {
         // function must not panic the GA loop. Note this makes the
         // ordering non-transitive when NaN is present, so the exact
         // result of sorting/ranking (truncation, elitism, …) with NaN
-        // fitness values is unspecified — but never a panic.
+        // fitness values is unspecified, but never a panic.
         self.objective
             .partial_cmp(&other.objective)
             .unwrap_or(Ordering::Equal)
@@ -159,7 +159,7 @@ impl<G: Genome, O> Population<G, O> {
 
     /// Batch-evaluate genomes in parallel (requires the `rayon` feature).
     ///
-    /// Use this for expensive objective functions on the *starting*
+    /// Use this for expensive objective functions on the starting
     /// population. The `rayon` feature additionally makes the evolver's
     /// per-generation offspring evaluation parallel.
     ///

@@ -9,7 +9,7 @@ use talgene::prelude::*;
 // Bit counts are far below 2^53, so the cast is exact.
 #[allow(clippy::cast_precision_loss)]
 fn main() {
-    // Fitness: higher is better — count the set bits.
+    // Fitness: higher is better; count the set bits.
     let fitness = |g: &Bits| g.count_ones() as f64;
 
     let result = Evolver::random(

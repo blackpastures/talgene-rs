@@ -10,72 +10,72 @@
 //!
 //! ## Selection
 //!
-//! - [`Random`] — uniform random pick; the evolver's default.
-//! - [`Tournament`] — `size` random contenders, the fittest wins, sampled
+//! - [`Random`]: uniform random pick; the evolver's default.
+//! - [`Tournament`]: `size` random contenders, the fittest wins, sampled
 //!   without replacement.
-//! - [`Roulette`] — fitness-proportionate wheel; weights are shifted
+//! - [`Roulette`]: fitness-proportionate wheel; weights are shifted
 //!   positive automatically.
-//! - [`Truncation`] — uniform pick among the `k` fittest individuals.
-//! - [`LinearRank`] — probability linear in fitness *rank*, robust to
+//! - [`Truncation`]: uniform pick among the `k` fittest individuals.
+//! - [`LinearRank`]: probability linear in fitness rank, robust to
 //!   fitness scaling.
-//! - [`ExponentialRank`] — rank probability decaying as `c_base^rank`:
+//! - [`ExponentialRank`]: rank probability decaying as `c_base^rank`,
 //!   scale-free, tunable selective pressure.
-//! - [`StochasticUniversal`] — one-pointer stochastic universal sampling.
-//! - [`Boltzmann`] — temperature-controlled weighting; a low temperature
+//! - [`StochasticUniversal`]: one-pointer stochastic universal sampling.
+//! - [`Boltzmann`]: temperature-controlled weighting; a low temperature
 //!   concentrates on the fittest.
-//! - [`Neighborhood`] — fittest among the geometric nearest neighbours in
-//!   scaled gene space: local exploitation, cluster diversity.
+//! - [`Neighborhood`]: fittest among the geometric nearest neighbours in
+//!   scaled gene space, for local exploitation and cluster diversity.
 //!
 //! ## Crossover
 //!
 //! The segment operators work on any [`Seq`] genome:
 //!
-//! - [`SinglePoint`] — swap the parents' tails after a random pivot.
-//! - [`MultiPoint`] — alternate segments at several cut points.
-//! - [`Uniform`] — each gene drawn from either parent, 50/50.
-//! - [`HalfUniform`] — swap exactly half of the differing positions.
+//! - [`SinglePoint`]: swap the parents' tails after a random pivot.
+//! - [`MultiPoint`]: alternate segments at several cut points.
+//! - [`Uniform`]: each gene drawn from either parent, 50/50.
+//! - [`HalfUniform`]: swap exactly half of the differing positions.
 //!
 //! Order-preserving operators, for [`Permutation`](crate::Permutation)
 //! genomes:
 //!
-//! - [`OrderCross`] — order crossover (OX1).
-//! - [`PartialMatched`] — partially mapped crossover (PMX).
-//! - [`Cycle`] — cycle crossover (CX); preserves positional information.
-//! - [`PositionBased`] — keep `count` positions, refill in parent order.
-//! - [`PrefixOrder`] — prefix-order crossover (POX/DPX).
+//! - [`OrderCross`]: order crossover (OX1).
+//! - [`PartialMatched`]: partially mapped crossover (PMX).
+//! - [`Cycle`]: cycle crossover (CX); preserves positional information.
+//! - [`PositionBased`]: keep `count` positions, refill in parent order.
+//! - [`PrefixOrder`]: prefix-order crossover (POX/DPX).
 //!
 //! Real-coded operators, for genomes whose genes are `f64`:
 //!
-//! - [`Arithmetic`] — convex combination of the parents' genes.
-//! - [`Blend`] — BLX-α: uniform draws from the interval extended beyond
+//! - [`Arithmetic`]: convex combination of the parents' genes.
+//! - [`Blend`]: BLX-α, uniform draws from the interval extended beyond
 //!   the parents.
-//! - [`SimulatedBinary`] — SBX: a shared spread distribution per gene pair.
+//! - [`SimulatedBinary`]: SBX, a shared spread distribution per gene pair.
 //!
 //! The segment-swapping operators (`SinglePoint`, `MultiPoint`, `Uniform`,
 //! `HalfUniform`) are not valid for [`Permutation`](crate::Permutation)
-//! genomes — use the order-preserving operators for ordering problems.
+//! genomes; use the order-preserving operators for ordering problems.
 //!
 //! ## Mutation
 //!
 //! Each built-in attaches to whatever the genome can do:
 //!
-//! - [`BitFlip`] — flips exactly one random bit (any
+//! - [`BitFlip`]: flips exactly one random bit (any
 //!   [`BitGenome`](crate::BitGenome)).
-//! - [`Swap`] — exchanges two distinct positions (any [`Seq`]).
-//! - [`Shuffle`] — shuffles a segment covering `fraction` of the genome
+//! - [`Swap`]: exchanges two distinct positions (any [`Seq`]).
+//! - [`Shuffle`]: shuffles a segment covering `fraction` of the genome
 //!   (any [`Seq`]).
-//! - [`Inversion`] — reverses a random segment (any [`Seq`]).
-//! - [`Gaussian`] — adds `N(0, sigma)` noise to every gene (genes are
+//! - [`Inversion`]: reverses a random segment (any [`Seq`]).
+//! - [`Gaussian`]: adds `N(0, sigma)` noise to every gene (genes are
 //!   `f64`).
-//! - [`Polynomial`] — polynomial perturbation of one gene, clamped into
+//! - [`Polynomial`]: polynomial perturbation of one gene, clamped into
 //!   scalar bounds (genes are `f64`).
-//! - [`Redraw`] — replaces one random gene with a fresh random value (any
+//! - [`Redraw`]: replaces one random gene with a fresh random value (any
 //!   [`Repairable`](crate::Repairable) genome).
 //!
 //! ## Meta-operators
 //!
 //! [`MetaSelector`], [`MetaCrossover`] and [`MetaMutation`] hold several
-//! operators of one kind and pick one at random per application — useful
+//! operators of one kind and pick one at random per application, useful
 //! for mixing exploration and exploitation:
 //!
 //! ```
@@ -111,9 +111,9 @@
 //!   (including [`Bits`](crate::Bits)); for uniform bits, redrawing a gene
 //!   is exactly a bit flip.
 //! - [`Swap`], [`Shuffle`], and [`Inversion`] work on any [`Seq`] genome and
-//!   keep it valid by permuting existing genes — for a
-//!   [`Permutation`](crate::Permutation) that preserves the permutation,
-//!   which redrawing genes at random would not.
+//!   keep it valid by permuting existing genes, which for a
+//!   [`Permutation`](crate::Permutation) preserves the permutation in a
+//!   way redrawing genes at random would not.
 //! - [`Gaussian`] works on any [`Seq`] whose genes are `f64` (including
 //!   [`Floats`](crate::Floats)); [`Polynomial`] does the same but keeps
 //!   the result inside scalar bounds.
@@ -121,28 +121,28 @@
 //!   genome: it replaces one uniformly chosen gene with a freshly drawn
 //!   random value, repairing the sequence before rebuilding.
 //!
-//! [`Floats`](crate::Floats) deliberately does not implement the capability —
+//! [`Floats`](crate::Floats) deliberately does not implement the capability:
 //! it stores no bounds, so any default draw range would be arbitrary;
 //! implement [`Repairable`](crate::genome::Repairable) for a float genome
 //! that knows its own domain instead.
 //!
-//! If your custom genome needs another mutation — say, one that redraws
-//! genes from your own distribution — implement [`Mutator`] for it (the
+//! If your custom genome needs another mutation, say one that redraws
+//! genes from your own distribution, implement [`Mutator`] for it (the
 //! trait is the extension point), then pass it to
 //! [`Evolver::mutate`](crate::Evolver::mutate) or bundle it with the
 //! built-ins via [`MetaMutation`].
 //!
 //! # Design notes
 //!
-//! - **Operators are stateless; probabilities live on the evolver.**
+//! - Operators are stateless; probabilities live on the evolver.
 //!   Every crossover, mutator and selector is a pure value that never
 //!   gates itself; the engine's `crossover_rate` / `mutation_rate` gate
 //!   every draw instead. To gate an operator inside a composition (a
 //!   meta-operator or a custom parent loop), wrap it in a stateful
 //!   operator that draws its own coin.
-//! - **No hidden run state.** Generations carry the population plus
-//!   best-ever and evaluation counts; any further statistic — population
-//!   mean or std fitness, operator fire rates — is computed on demand
+//! - No hidden run state. Generations carry the population plus
+//!   best-ever and evaluation counts; any further statistic (population
+//!   mean or std fitness, operator fire rates) is computed on demand
 //!   from `generation.population()` rather than threaded through the
 //!   run.
 
@@ -184,8 +184,8 @@ const fn validate_bounds(lower: f64, upper: f64) {
 /// bounds.
 ///
 /// The value is shifted relative to `lower` and wrapped within
-/// `2 * (upper - lower)` — one full "bounce" (forth and back) cycle —
-/// so values far outside the box land where repeated mirroring would
+/// `2 * (upper - lower)`, one full "bounce" (forth and back) cycle, so
+/// values far outside the box land where repeated mirroring would
 /// put them.
 fn mirror_into_bounds(value: f64, lower: f64, upper: f64) -> f64 {
     let span = upper - lower;
