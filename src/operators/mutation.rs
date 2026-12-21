@@ -3,6 +3,19 @@
 //! Every mutation implements [`Mutator`] and returns a mutated copy of
 //! the genome; the input is never touched, which keeps breeding safe for
 //! parallel evaluation.
+//!
+//! # Example
+//!
+//! ```
+//! use talgene::prelude::*;
+//!
+//! let mut rng = StdRng::seed_from_u64(0);
+//! let genome = Bits::from_bools(&[false, false, false, false]);
+//! let mutant = BitFlip.mutate(&genome, &mut rng);
+//!
+//! // BitFlip flips exactly one bit.
+//! assert_eq!(mutant.count_ones(), 1);
+//! ```
 
 use rand::Rng;
 use rand::seq::SliceRandom;

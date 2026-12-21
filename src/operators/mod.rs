@@ -100,51 +100,38 @@
 //! # Mutation is encoding-dependent
 //!
 //! "Change a gene" means something different for bits, orderings, and
-//! floats, so the built-in mutators attach to whatever the genome can do.
-//! Drawing a fresh random gene is the encoding's job, so [`Redraw`] reaches
-//! it through the opt-in [`Repairable`](crate::genome::Repairable)
-//! capability: genomes implementing it ([`Bits`](crate::Bits),
-//! [`Permutation`](crate::Permutation)) get random-gene redraws, and the
-//! encoding repairs any invariant violation on the way:
-//!
-//! - [`BitFlip`] works on any [`BitGenome`](crate::genome::BitGenome)
-//!   (including [`Bits`](crate::Bits)); for uniform bits, redrawing a gene
-//!   is exactly a bit flip.
-//! - [`Swap`], [`Shuffle`], and [`Inversion`] work on any [`Seq`] genome and
-//!   keep it valid by permuting existing genes, which for a
-//!   [`Permutation`](crate::Permutation) preserves the permutation in a
-//!   way redrawing genes at random would not.
-//! - [`Gaussian`] works on any [`Seq`] whose genes are `f64` (including
-//!   [`Floats`](crate::Floats)); [`Polynomial`] does the same but keeps
-//!   the result inside scalar bounds.
-//! - [`Redraw`] works on any [`Repairable`](crate::genome::Repairable)
-//!   genome: it replaces one uniformly chosen gene with a freshly drawn
-//!   random value, repairing the sequence before rebuilding.
-//!
-//! [`Floats`](crate::Floats) deliberately does not implement the capability:
-//! it stores no bounds, so any default draw range would be arbitrary;
-//! implement [`Repairable`](crate::genome::Repairable) for a float genome
-//! that knows its own domain instead.
-//!
-//! If your custom genome needs another mutation, say one that redraws
-//! genes from your own distribution, implement [`Mutator`] for it (the
-//! trait is the extension point), then pass it to
+//! floats, so each built-in mutator attaches to whatever the genome can
+//! do: [`BitFlip`] to bits, [`Swap`], [`Shuffle`], and [`Inversion`] to
+//! any [`Seq`], [`Gaussian`] and [`Polynomial`] to `f64` genes, and
+//! [`Redraw`] to genomes implementing the opt-in
+//! [`Repairable`](crate::genome::Repairable) capability, since drawing a
+//! fresh random gene is the encoding's job.
+//! [`Floats`](crate::Floats) deliberately does not implement that
+//! capability: it stores no bounds, so any default draw range would be
+//! arbitrary; implement [`Repairable`](crate::genome::Repairable) for a
+//! float genome that knows its own domain instead. For a custom
+//! mutation, implement [`Mutator`] for your genome and pass it to
 //! [`Evolver::mutate`](crate::Evolver::mutate) or bundle it with the
 //! built-ins via [`MetaMutation`].
 //!
 //! # Design notes
 //!
-//! - Operators are stateless; probabilities live on the evolver.
-//!   Every crossover, mutator and selector is a pure value that never
-//!   gates itself; the engine's `crossover_rate` / `mutation_rate` gate
-//!   every draw instead. To gate an operator inside a composition (a
-//!   meta-operator or a custom parent loop), wrap it in a stateful
-//!   operator that draws its own coin.
-//! - No hidden run state. Generations carry the population plus
-//!   best-ever and evaluation counts; any further statistic (population
-//!   mean or std fitness, operator fire rates) is computed on demand
-//!   from `generation.population()` rather than threaded through the
-//!   run.
+//! Operators are stateless: probabilities live on the evolver, not on
+//! the operators. Every crossover, mutator and selector is a pure value
+//! that never gates itself; the engine's `crossover_rate` and
+//! `mutation_rate` gate every draw instead. To gate an operator inside a
+//! composition (a meta-operator or a custom parent loop), wrap it in a
+//! stateful operator that draws its own coin.
+//!
+//! There is no hidden run state. Generations carry the population plus
+//! best-ever and evaluation counts; any further statistic (population
+//! mean or std fitness, operator fire rates) is computed on demand from
+//! `generation.population()` rather than threaded through the run.
+//!
+//! The mutator capabilities keep genomes valid by construction:
+//! [`Swap`], [`Shuffle`], and [`Inversion`] permute existing genes,
+//! which preserves a permutation in a way that redrawing genes at random
+//! would not, and for uniform bits a [`Redraw`] is exactly a [`BitFlip`].
 
 mod crossover;
 mod mutation;

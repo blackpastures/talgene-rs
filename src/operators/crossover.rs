@@ -5,6 +5,21 @@
 //! `Gene = usize` (the [`Permutation`](crate::encoding::Permutation)
 //! encoding).
 //!
+//! # Example
+//!
+//! ```
+//! use talgene::prelude::*;
+//!
+//! let mut rng = StdRng::seed_from_u64(0);
+//! let a = Bits::from_bools(&[true, false, true, false, true]);
+//! let b = Bits::from_bools(&[false, true, false, true, false]);
+//! let (c1, c2) = SinglePoint.cross(&a, &b, &mut rng);
+//!
+//! // Single-point crossover swaps tails, so together the children carry
+//! // exactly the parents' genes.
+//! assert_eq!(c1.count_ones() + c2.count_ones(), a.count_ones() + b.count_ones());
+//! ```
+//!
 //! # Which crossover for which encoding?
 //!
 //! The segment-swapping operators ([`SinglePoint`], [`MultiPoint`],
