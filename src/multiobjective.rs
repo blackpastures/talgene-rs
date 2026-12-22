@@ -149,6 +149,23 @@ pub fn pareto_front_indices(objectives: &[Vec<f64>]) -> Vec<usize> {
     front
 }
 
+/// Same as [`pareto_front_indices`], over borrowed slices: callers whose
+/// objectives already exist somewhere (population members, contestants)
+/// borrow them instead of cloning every objective vector into a
+/// temporary. The public function keeps its own direct loop so it does
+/// not pay for the reference collection this core needs.
+fn pareto_front_indices_refs(objectives: &[&[f64]]) -> Vec<usize> {
+    let n = objectives.len();
+    let mut front = Vec::with_capacity(n);
+    for i in 0..n {
+        let dominated = (0..n).any(|j| j != i && dominates(objectives[j], objectives[i]));
+        if !dominated {
+            front.push(i);
+        }
+    }
+    front
+}
+
 /// The non-dominated points themselves (maximization convention), in the order
 /// of [`pareto_front_indices`].
 ///
@@ -192,10 +209,13 @@ pub fn pareto_front_of<G: Genome>(population: &Population<G, Vec<f64>>) -> Vec<u
 pub(crate) fn pareto_front_of_pool<'a, G: Genome>(
     pool: impl Iterator<Item = &'a Individual<G, Vec<f64>>>,
 ) -> Vec<usize> {
-    let objectives: Vec<Vec<f64>> = pool
-        .map(|individual| individual.objective().clone())
+    // Borrow the objective slices instead of cloning them: the front
+    // computation only reads, and this turns n objective-vector
+    // allocations into one slice-reference vector.
+    let objectives: Vec<&[f64]> = pool
+        .map(|individual| individual.objective().as_slice())
         .collect();
-    pareto_front_indices(&objectives)
+    pareto_front_indices_refs(&objectives)
 }
 
 /// Pareto tournament selection: pick `size` random contenders, then a random
@@ -239,13 +259,15 @@ impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoTournament {
         // `size` distinct contenders, clamped to the population size.
         let k = self.size.min(len);
         let contestants = sample_indices(rng, len, k);
-        let objectives: Vec<Vec<f64>> = contestants
+        // Borrowed objective slices: no per-contestant clone, the front
+        // computation only reads.
+        let objectives: Vec<&[f64]> = contestants
             .iter()
-            .map(|&idx| individuals[idx].objective().clone())
+            .map(|&idx| individuals[idx].objective().as_slice())
             .collect();
         // Pareto front within the contenders (local indices `0..k`); a single
         // non-dominated point always remains, so the front is never empty.
-        let front = pareto_front_indices(&objectives);
+        let front = pareto_front_indices_refs(&objectives);
         let pick = front[rng.random_range(0..front.len())];
         &individuals[contestants[pick]]
     }
