@@ -1175,14 +1175,14 @@ where
 
         let mut genomes: Vec<G> = Vec::with_capacity(size - elites.len());
         while elites.len() + genomes.len() < size {
-            let p1 = self
-                .selector
-                .select(&self.population, &mut self.rng)
-                .clone();
-            let p2 = self
-                .selector
-                .select(&self.population, &mut self.rng)
-                .clone();
+            // Keep the selected parents as borrowed references: crossover
+            // reads their genes inside a scoped block, so neither parent
+            // needs cloning. Only the no-crossover branch, which breeds a
+            // copy of `p1`, clones the genome it consumes. The selection
+            // and rate-draw order is unchanged, so seeded runs are
+            // bit-identical to the cloning version.
+            let p1 = self.selector.select(&self.population, &mut self.rng);
+            let p2 = self.selector.select(&self.population, &mut self.rng);
 
             let crosses =
                 self.crossover.is_some() && self.rng.random::<f64>() < self.crossover_rate;
@@ -1196,7 +1196,8 @@ where
                     genomes.push(self.mutate_offspring(c2));
                 }
             } else {
-                genomes.push(self.mutate_offspring(p1.genome().clone()));
+                let genome = p1.genome().clone();
+                genomes.push(self.mutate_offspring(genome));
             }
         }
 
