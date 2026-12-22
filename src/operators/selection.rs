@@ -127,13 +127,16 @@ pub struct Roulette;
 impl<G: Genome, R: Rng> Selector<G, R> for Roulette {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let individuals = population.individuals();
+        let len = individuals.len();
         let min = individuals
             .iter()
             .map(|i| *i.objective())
             .fold(f64::INFINITY, f64::min);
         let shift = if min < 0.0 { -min } else { 0.0 };
-        let weights: Vec<f64> = individuals.iter().map(|i| *i.objective() + shift).collect();
-        let idx = weighted_index(&weights, rng);
+        // Weights are computed on the fly instead of materialized into a
+        // vector: the sum pass and the dart walk recompute the same
+        // value per index, trading one allocation for cheap re-reads.
+        let idx = weighted_index_f(len, |i| *individuals[i].objective() + shift, rng);
         &individuals[idx]
     }
 }
@@ -504,6 +507,36 @@ fn weighted_index<R: Rng + ?Sized>(weights: &[f64], rng: &mut R) -> usize {
         }
     }
     weights.len() - 1
+}
+
+/// Cumulative-weight draw with weights computed on the fly by `weight`.
+///
+/// `weight` must be a pure function of its index: the total is summed in
+/// one sequential pass and the dart walk recomputes the weights in a
+/// second pass, so stateful or nondeterministic weights would desync the
+/// two passes. Fallback and RNG consumption match [`weighted_index`]
+/// exactly, and the summation order (sequential, `0..len`) keeps the
+/// floating-point total bit-identical to summing a materialized slice.
+fn weighted_index_f<R: Rng + ?Sized>(
+    len: usize,
+    weight: impl Fn(usize) -> f64,
+    rng: &mut R,
+) -> usize {
+    let mut total = 0.0;
+    for i in 0..len {
+        total += weight(i);
+    }
+    if total <= 0.0 || total.is_nan() {
+        return rng.random_range(0..len);
+    }
+    let mut dart = rng.random::<f64>() * total;
+    for i in 0..len {
+        dart -= weight(i);
+        if dart <= 0.0 {
+            return i;
+        }
+    }
+    len - 1
 }
 
 #[cfg(test)]
