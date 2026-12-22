@@ -50,6 +50,7 @@ fn bench_selection(c: &mut Criterion) {
         ("roulette", Box::new(Roulette)),
         ("linear_rank", Box::new(LinearRank::new(2.0, 0.5))),
         ("boltzmann", Box::new(Boltzmann::new(0.5))),
+        ("exponential_rank", Box::new(ExponentialRank::new(0.5))),
         ("truncation_top32", Box::new(Truncation::new(32))),
         ("stochastic_universal", Box::new(StochasticUniversal)),
     ];
