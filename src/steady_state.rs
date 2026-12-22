@@ -106,7 +106,11 @@ enum Replacement {
 ///   [`repair`](Self::repair) hook, and worst-slot replacement uses a
 ///   deterministic `total_cmp` sort with index tie-breaks.
 pub struct SteadyStateEvolver<G: Genome, F, R: Rng> {
-    population: Population<G>,
+    // Shared with each handed-out `Generation`: the post-replacement
+    // population costs a refcount bump instead of a deep clone, and
+    // `Arc::make_mut` clones only when a generation still holds its
+    // handle.
+    population: std::sync::Arc<Population<G>>,
     fitness: F,
     rng: R,
     selector: Box<dyn Selector<G, R> + Send + Sync>,
@@ -135,7 +139,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     /// Panics (via [`Population::new`]) if the population is empty.
     pub fn new(population: Population<G>, fitness: F, rng: R) -> Self {
         Self {
-            population,
+            population: std::sync::Arc::new(population),
             fitness,
             rng,
             selector: Box::new(Random),
@@ -400,7 +404,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
 
     /// The current population.
     #[must_use]
-    pub const fn population(&self) -> &Population<G> {
+    pub fn population(&self) -> &Population<G> {
         &self.population
     }
 
@@ -507,11 +511,14 @@ where
             }
         };
 
-        let mut individuals = self.population.individuals().to_vec();
+        // Replace the configured slots in the shared population.
+        // `make_mut` clones only when a previously handed-out generation
+        // still holds its handle; otherwise the step replaces in place,
+        // with the same ascending-slot assignment order as before.
+        let population = std::sync::Arc::make_mut(&mut self.population);
         for (slot, child) in slots.iter().zip(evaluated) {
-            individuals[*slot] = child;
+            population.replace(*slot, child);
         }
-        self.population = Population::new(individuals);
 
         // Bookkeeping: best-ever, stagnation, solution flag, termination.
         let best = self.population.fittest().clone();
@@ -531,7 +538,7 @@ where
 
         let generation = Generation::new(
             self.index,
-            self.population.clone(),
+            std::sync::Arc::clone(&self.population),
             Some(best_ever),
             stagnation,
             self.evaluations,
