@@ -145,6 +145,12 @@ impl<G: Genome, R: Rng> Selector<G, R> for Roulette {
 ///
 /// `k` is clamped to the population size. Classic truncation (breed only
 /// from the best half) corresponds to `k = len / 2`.
+///
+/// Tie caveat: when fitness ties straddle the `k`-th position, which of
+/// the tied individuals makes it into the top `k` is unspecified (the
+/// selection is a partial sort, not a full order). Never rely on a
+/// specific tied individual being selected; seeded runs are still
+/// reproducible within a version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Truncation {
     k: usize,
@@ -171,9 +177,21 @@ impl Truncation {
 
 impl<G: Genome, R: Rng> Selector<G, R> for Truncation {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
-        let sorted = population.sorted_fittest_first();
-        let k = self.k.min(sorted.len());
-        sorted[rng.random_range(0..k)]
+        let k = self.k.min(population.len());
+        if k == population.len() {
+            // Uniform over the whole population: the rank order is
+            // irrelevant, so skip the sort entirely.
+            let individuals = population.individuals();
+            return &individuals[rng.random_range(0..k)];
+        }
+        // Only the top k matter: partition them out in O(n), then order
+        // the k winners. The fittest k are the same set a full sort
+        // would produce, but ties straddling the k-th position may fall
+        // to a different member than the full sort would have picked.
+        let mut top: Vec<&Individual<G, f64>> = population.iter().collect();
+        top.select_nth_unstable_by(k - 1, |a, b| b.cmp(a));
+        top[..k].sort_unstable_by(|a, b| b.cmp(a));
+        top[rng.random_range(0..k)]
     }
 }
 
