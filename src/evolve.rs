@@ -717,12 +717,28 @@ impl Objective for Vec<f64> {
             return Population::new(offspring.into_iter().take(size).collect());
         }
 
-        // Pool parents and offspring.
-        let mut pool: Vec<Individual<G, Self>> = Vec::with_capacity(2 * size);
-        pool.extend(parents.iter().cloned());
-        pool.extend(offspring);
-
-        let front = crate::multiobjective::pareto_front_of_pool(pool.iter());
+        // Pool parents and offspring by reference: the dominance pass
+        // compares both sources without materializing a cloned pool, and
+        // each survivor is copied at most once (cloned out of the parents
+        // or moved out of the offspring store). The index space is
+        // `parents` then `offspring`, exactly the pool this used to build,
+        // so the front, the sampling draws and the survivor order are
+        // bit-identical to the cloning version.
+        let n_parents = parents.len();
+        let front =
+            crate::multiobjective::pareto_front_of_pool(parents.iter().chain(offspring.iter()));
+        let mut store: Vec<Option<Individual<G, Self>>> = offspring.into_iter().map(Some).collect();
+        let pool_len = n_parents + store.len();
+        let take =
+            |idx: usize, store: &mut Vec<Option<Individual<G, Self>>>| -> Individual<G, Self> {
+                if idx < n_parents {
+                    parents.individuals()[idx].clone()
+                } else {
+                    store[idx - n_parents]
+                        .take()
+                        .expect("survivor index visited once")
+                }
+            };
         let mut next: Vec<Individual<G, Self>> = Vec::with_capacity(size);
 
         if front.len() >= size {
@@ -735,23 +751,23 @@ impl Objective for Vec<f64> {
                 sub.into_iter().map(|j| front[j]).collect()
             };
             for idx in chosen {
-                next.push(pool[idx].clone());
+                next.push(take(idx, &mut store));
             }
         } else {
             // Keep the whole front, then fill the remainder from non-front pool
             // members. `need <= candidates` always holds here, so the fill is
             // sampling without replacement.
-            let mut in_front = vec![false; pool.len()];
+            let mut in_front = vec![false; pool_len];
             for &idx in &front {
                 in_front[idx] = true;
-                next.push(pool[idx].clone());
+                next.push(take(idx, &mut store));
             }
             let need = size - next.len();
-            let candidates: Vec<usize> = (0..pool.len()).filter(|&i| !in_front[i]).collect();
+            let candidates: Vec<usize> = (0..pool_len).filter(|&i| !in_front[i]).collect();
             let mut fill = sample_indices(rng, candidates.len(), need).into_vec();
             fill.sort_unstable();
             for j in fill {
-                next.push(pool[candidates[j]].clone());
+                next.push(take(candidates[j], &mut store));
             }
         }
 
