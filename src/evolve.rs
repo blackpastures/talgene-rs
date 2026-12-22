@@ -35,6 +35,7 @@ use rand::Rng;
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
 use crate::operators::{Crossover, Mutator, Random, Selector};
+use crate::sampling::sample_indices;
 
 /// A snapshot of one generation of the evolution.
 ///
@@ -717,7 +718,7 @@ impl Objective for Vec<f64> {
             let chosen: Vec<usize> = if front.len() == size {
                 front
             } else {
-                let mut sub = rand::seq::index::sample(rng, front.len(), size).into_vec();
+                let mut sub = sample_indices(rng, front.len(), size).into_vec();
                 sub.sort_unstable();
                 sub.into_iter().map(|j| front[j]).collect()
             };
@@ -735,7 +736,7 @@ impl Objective for Vec<f64> {
             }
             let need = size - next.len();
             let candidates: Vec<usize> = (0..pool.len()).filter(|&i| !in_front[i]).collect();
-            let mut fill = rand::seq::index::sample(rng, candidates.len(), need).into_vec();
+            let mut fill = sample_indices(rng, candidates.len(), need).into_vec();
             fill.sort_unstable();
             for j in fill {
                 next.push(pool[candidates[j]].clone());

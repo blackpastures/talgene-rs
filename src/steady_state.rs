@@ -43,6 +43,7 @@ use crate::evolve::{
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
 use crate::operators::{Crossover, Mutator, Random, Selector};
+use crate::sampling::sample_indices;
 
 /// Which members of the population a steady-state step replaces with its
 /// children.
@@ -500,8 +501,7 @@ where
             }
             Replacement::Random => {
                 // Distinct random slots, sampled without replacement.
-                let mut s: Vec<usize> =
-                    rand::seq::index::sample(&mut self.rng, size, replace).into_vec();
+                let mut s: Vec<usize> = sample_indices(&mut self.rng, size, replace).into_vec();
                 s.sort_unstable();
                 s
             }

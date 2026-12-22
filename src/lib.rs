@@ -105,6 +105,7 @@ pub mod individual;
 pub mod island;
 pub mod multiobjective;
 pub mod operators;
+mod sampling;
 pub mod scalarize;
 pub mod steady_state;
 

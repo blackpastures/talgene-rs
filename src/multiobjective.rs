@@ -81,6 +81,7 @@ use crate::evolve::Evolver;
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
 use crate::operators::Selector;
+use crate::sampling::sample_indices;
 
 /// Whether `a` dominates `b` under the maximization convention: `a` is at
 /// least as good as `b` on every objective and strictly better on at
@@ -223,7 +224,7 @@ impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoTournament {
         let len = individuals.len();
         // `size` distinct contenders, clamped to the population size.
         let k = self.size.min(len);
-        let contestants: Vec<usize> = rand::seq::index::sample(rng, len, k).into_vec();
+        let contestants = sample_indices(rng, len, k);
         let objectives: Vec<Vec<f64>> = contestants
             .iter()
             .map(|&idx| individuals[idx].objective().clone())

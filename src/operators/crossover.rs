@@ -42,6 +42,7 @@ use rand::seq::SliceRandom;
 
 use super::{mirror_into_bounds, nearly_equal, validate_bounds};
 use crate::genome::{Genome, Seq};
+use crate::sampling::sample_indices;
 
 /// Recombines two parents into two offspring.
 ///
@@ -424,7 +425,8 @@ where
         let mut child1 = ga.to_vec();
         let mut child2 = gb.to_vec();
         let n_swap = diffs.len() / 2;
-        for picked in rand::seq::index::sample(rng, diffs.len(), n_swap) {
+        let picks = sample_indices(rng, diffs.len(), n_swap);
+        for &picked in picks.iter() {
             let j = diffs[picked];
             std::mem::swap(&mut child1[j], &mut child2[j]);
         }
@@ -459,7 +461,7 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PrefixOrder {
             return (a.clone(), b.clone());
         }
         // Two distinct cut points, drawn uniformly without replacement.
-        let cuts: Vec<usize> = rand::seq::index::sample(rng, len, 2).into_vec();
+        let cuts = sample_indices(rng, len, 2);
         let (loc1, loc2) = (cuts[0], cuts[1]);
 
         let child1 = prefix_order(ga, gb, loc1);

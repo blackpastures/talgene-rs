@@ -36,6 +36,7 @@ use rand::Rng;
 
 use crate::genome::{Genome, Seq};
 use crate::individual::{Individual, Population};
+use crate::sampling::sample_indices;
 
 /// Chooses one parent individual from a population.
 ///
@@ -103,7 +104,8 @@ impl<G: Genome, R: Rng> Selector<G, R> for Tournament {
         let k = self.size.min(len);
         let mut best_idx = 0;
         let mut best_fitness = f64::NEG_INFINITY;
-        for idx in rand::seq::index::sample(rng, len, k) {
+        let contestants = sample_indices(rng, len, k);
+        for &idx in contestants.iter() {
             let fitness = *individuals[idx].objective();
             if fitness > best_fitness {
                 best_fitness = fitness;
