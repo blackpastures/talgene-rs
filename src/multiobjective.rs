@@ -99,9 +99,23 @@ use crate::sampling::sample_indices;
 /// ```
 #[must_use]
 pub fn dominates(a: &[f64], b: &[f64]) -> bool {
-    a.len() == b.len()
-        && a.iter().zip(b).all(|(x, y)| x >= y)
-        && a.iter().zip(b).any(|(x, y)| x > y)
+    if a.len() != b.len() {
+        return false;
+    }
+    // Single pass with early exit: one comparison per objective instead
+    // of two. The negated `>=` is deliberate: it folds the `all(x >= y)`
+    // test in NaN-inclusive, because NaN fails `>=` just as it fails
+    // the original two-pass form. Rewriting it as `x < y` plus explicit
+    // NaN checks would cost extra comparisons for no clarity.
+    let mut strictly = false;
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    for (&x, &y) in a.iter().zip(b) {
+        if !(x >= y) {
+            return false;
+        }
+        strictly |= x > y;
+    }
+    strictly
 }
 
 /// Indices of the non-dominated points (the Pareto front), in ascending
