@@ -134,6 +134,31 @@ fn bench_multiobjective(c: &mut Criterion) {
     });
 }
 
+/// Steady-state engine on the same `OneMax` shape: one breeding event per
+/// step with worst-1 replacement. The step count is chosen for the same
+/// total breeding count as the 100-generation runs above (32 offspring
+/// each), so the two engines are directly comparable.
+fn bench_steady_state(c: &mut Criterion) {
+    let fitness = |g: &Bits| g.count_ones() as f64;
+    c.bench_function("steady_state_onemax_24bit_pop64", |b| {
+        b.iter(|| {
+            let result = SteadyStateEvolver::random(
+                64,
+                |rng| Bits::random(24, rng),
+                black_box(&fitness),
+                StdRng::seed_from_u64(42),
+            )
+            .select(Tournament::new(3))
+            .cross(SinglePoint)
+            .mutate(BitFlip)
+            .replace_worst(1)
+            .max_generations(3200)
+            .run();
+            black_box(*result.best().objective())
+        });
+    });
+}
+
 fn criterion_bench(c: &mut Criterion) {
     bench_onemax(c, "onemax_24bit_pop64", 24, 64, 100);
     bench_onemax(c, "onemax_64bit_pop128", 64, 128, 60);
@@ -142,6 +167,7 @@ fn criterion_bench(c: &mut Criterion) {
     bench_onemax_with_selector(c, "onemax_24bit_stochastic_universal", StochasticUniversal);
     bench_islands(c);
     bench_multiobjective(c);
+    bench_steady_state(c);
 }
 
 criterion_group!(benches, criterion_bench);

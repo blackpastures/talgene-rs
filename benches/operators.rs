@@ -174,13 +174,37 @@ fn bench_mutation(c: &mut Criterion) {
 
 fn bench_diversity(c: &mut Criterion) {
     let mut group = c.benchmark_group("average_hamming_distance");
-    for size in [16, 64, 256] {
+    for size in [16, 64, 256, 1024] {
         let population = bits_population(size, 32);
         group.bench_function(format!("pop{size}_len32"), |b| {
             b.iter(|| black_box(average_hamming_distance(black_box(&population))));
         });
     }
     group.finish();
+}
+
+/// Neighborhood selection needs `f64` genes, so it gets its own
+/// `Floats`-genome population outside the `Bits` selector group.
+fn bench_neighborhood(c: &mut Criterion) {
+    let mut rng = StdRng::seed_from_u64(12);
+    let population: Population<Floats> = Population::random(
+        64,
+        |rng| Floats::random_range(-1.0, 1.0, 32, rng),
+        &|g: &Floats| g.genes().iter().sum(),
+        &mut rng,
+    );
+    let neighborhood = Neighborhood::new(8);
+    c.bench_function("selection/floats_pop64_len32_neighborhood", |b| {
+        b.iter(|| {
+            let mut rng = StdRng::seed_from_u64(13);
+            let mut sum = 0.0f64;
+            for _ in 0..OPS {
+                let chosen = neighborhood.select(black_box(&population), &mut rng);
+                sum += *chosen.objective();
+            }
+            black_box(sum)
+        });
+    });
 }
 
 /// A vector-objective population: two conflicting objectives over random
@@ -246,6 +270,7 @@ fn criterion_bench(c: &mut Criterion) {
     bench_crossover_permutation(c);
     bench_mutation(c);
     bench_diversity(c);
+    bench_neighborhood(c);
     bench_pareto(c);
 }
 
