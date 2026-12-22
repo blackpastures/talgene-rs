@@ -234,12 +234,9 @@ impl<G: Genome, R: Rng> Selector<G, R> for LinearRank {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let sorted = population.sorted_fittest_first();
         let n = sorted.len();
-        let weights: Vec<f64> = sorted
-            .iter()
-            .enumerate()
-            .map(|(rank, _)| self.weight(rank, n))
-            .collect();
-        let idx = weighted_index(&weights, rng);
+        // Rank weights are pure arithmetic, so recompute them per pass
+        // instead of materializing the vector.
+        let idx = weighted_index_f(n, |rank| self.weight(rank, n), rng);
         sorted[idx]
     }
 }
@@ -266,11 +263,15 @@ impl<G: Genome, R: Rng> Selector<G, R> for StochasticUniversal {
         let shift = if min < 0.0 { -min } else { 0.0 };
 
         // Classic SUS wheel: individuals sorted by ascending fitness,
-        // weights shifted positive.
+        // weights shifted positive and computed on the fly (the walk
+        // only reads them once each, so materializing costs an
+        // allocation for nothing).
         let mut ascending: Vec<&Individual<G>> = individuals.iter().collect();
         ascending.sort_unstable();
-        let weights: Vec<f64> = ascending.iter().map(|i| *i.objective() + shift).collect();
-        let total: f64 = weights.iter().sum();
+        let mut total = 0.0;
+        for ind in &ascending {
+            total += *ind.objective() + shift;
+        }
         // Uniform fallback when the wheel has no positive total (zero,
         // negative or NaN weights must not wedge the GA loop).
         if total <= 0.0 || total.is_nan() {
@@ -283,10 +284,10 @@ impl<G: Genome, R: Rng> Selector<G, R> for StochasticUniversal {
         let pointer = (sector as f64 + rng.random::<f64>()) * spacing;
 
         let mut cumulative = 0.0;
-        for (idx, &weight) in weights.iter().enumerate() {
-            cumulative += weight;
+        for ind in &ascending {
+            cumulative += *ind.objective() + shift;
             if pointer < cumulative {
-                return ascending[idx];
+                return ind;
             }
         }
         ascending[n - 1]
@@ -378,16 +379,30 @@ impl ExponentialRank {
 impl<G: Genome, R: Rng> Selector<G, R> for ExponentialRank {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let sorted = population.sorted_fittest_first();
-        // Fittest-first weights: 1, c_base, c_base^2, ... (built
-        // multiplicatively so deep ranks underflow to zero gracefully).
-        let mut weights = Vec::with_capacity(sorted.len());
+        let n = sorted.len();
+        // Fittest-first weights: 1, c_base, c_base^2, ... Built
+        // multiplicatively (carrying the running product through both
+        // passes) so deep ranks underflow to zero gracefully, exactly as
+        // the materialized version did.
+        let mut total = 0.0;
         let mut w = 1.0;
-        for _ in 0..sorted.len() {
-            weights.push(w);
+        for _ in 0..n {
+            total += w;
             w *= self.c_base;
         }
-        let idx = weighted_index(&weights, rng);
-        sorted[idx]
+        if total <= 0.0 || total.is_nan() {
+            return sorted[rng.random_range(0..n)];
+        }
+        let mut dart = rng.random::<f64>() * total;
+        let mut w = 1.0;
+        for ind in &sorted {
+            dart -= w;
+            if dart <= 0.0 {
+                return ind;
+            }
+            w *= self.c_base;
+        }
+        sorted[n - 1]
     }
 }
 
