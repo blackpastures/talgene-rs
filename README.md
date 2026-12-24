@@ -241,6 +241,23 @@ Any combination of conditions stops the run as soon as one fires:
 `run()` returns a `RunResult`: the best individual ever seen (`best()`),
 the number of generations and evaluations it took, and the elapsed time.
 
+## Performance notes
+
+Two build-level knobs move the needle more than anything else:
+
+- The **`rayon`** feature parallelizes each generation's offspring
+  evaluation. Enable it when evaluating one genome costs far more than
+  rayon's task overhead (roughly a microsecond): on a workload with real
+  per-genome work, evolution ran about 3.9x faster on four physical
+  cores. On cheap fitness (OneMax-style `count_ones`) the
+  per-generation synchronization dominates instead and runs get slower,
+  so leave it off for small, fast objectives.
+- `target-cpu=native`: when you build the binary yourself,
+  `RUSTFLAGS="-C target-cpu=native"` lets the bit loops vectorize:
+  measured up to 59% faster on hamming distance and 42% on uniform
+  crossover. Tiny inner loops can occasionally codegen worse on a newer
+  ISA, so measure your own workload first.
+
 ## Going further
 
 - Steady-state evolution: [`SteadyStateEvolver`](https://github.com/blackpastures/talgene-rs/blob/main/src/steady_state.rs)

@@ -48,6 +48,7 @@
 //! fitness function must then be `Send + Sync` and the RNG `Send`).
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Instant;
 
 use rand::Rng;
@@ -676,7 +677,9 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
         let evaluations: usize = self.evolvers.iter().map(Evolver::evaluations).sum();
         let generation = Generation::new(
             self.index,
-            population,
+            // The merged population is newly built and owned solely by
+            // this generation; the islands keep their own populations.
+            Arc::new(population),
             Some(best_ever),
             stagnation,
             evaluations,

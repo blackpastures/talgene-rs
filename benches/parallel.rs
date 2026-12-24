@@ -42,6 +42,17 @@ fn criterion_bench(c: &mut Criterion) {
     };
 
     let mut group = c.benchmark_group("evaluate/pop20k_len64");
+    // The clone is part of both measured paths below (evaluate takes
+    // ownership of the vector), so it dilutes the serial/parallel ratio.
+    // Bench it separately to quantify that dilution.
+    group.bench_function("clone_only", |b| {
+        b.iter(|| {
+            black_box(Population::evaluate(
+                black_box(genomes.clone()),
+                &|_: &Bits| 0.0,
+            ))
+        });
+    });
     group.bench_function("serial", |b| {
         b.iter(|| {
             let pop = Population::evaluate(black_box(genomes.clone()), &expensive_fitness);

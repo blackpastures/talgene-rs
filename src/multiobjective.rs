@@ -81,6 +81,7 @@ use crate::evolve::Evolver;
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
 use crate::operators::Selector;
+use crate::sampling::sample_indices;
 
 /// Whether `a` dominates `b` under the maximization convention: `a` is at
 /// least as good as `b` on every objective and strictly better on at
@@ -98,9 +99,23 @@ use crate::operators::Selector;
 /// ```
 #[must_use]
 pub fn dominates(a: &[f64], b: &[f64]) -> bool {
-    a.len() == b.len()
-        && a.iter().zip(b).all(|(x, y)| x >= y)
-        && a.iter().zip(b).any(|(x, y)| x > y)
+    if a.len() != b.len() {
+        return false;
+    }
+    // Single pass with early exit: one comparison per objective instead
+    // of two. The negated `>=` is deliberate: it folds the `all(x >= y)`
+    // test in NaN-inclusive, because NaN fails `>=` just as it fails
+    // the original two-pass form. Rewriting it as `x < y` plus explicit
+    // NaN checks would cost extra comparisons for no clarity.
+    let mut strictly = false;
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    for (&x, &y) in a.iter().zip(b) {
+        if !(x >= y) {
+            return false;
+        }
+        strictly |= x > y;
+    }
+    strictly
 }
 
 /// Indices of the non-dominated points (the Pareto front), in ascending
@@ -127,6 +142,23 @@ pub fn pareto_front_indices(objectives: &[Vec<f64>]) -> Vec<usize> {
     for i in 0..n {
         // `i` is on the front unless some other point dominates it.
         let dominated = (0..n).any(|j| j != i && dominates(&objectives[j], &objectives[i]));
+        if !dominated {
+            front.push(i);
+        }
+    }
+    front
+}
+
+/// Same as [`pareto_front_indices`], over borrowed slices: callers whose
+/// objectives already exist somewhere (population members, contestants)
+/// borrow them instead of cloning every objective vector into a
+/// temporary. The public function keeps its own direct loop so it does
+/// not pay for the reference collection this core needs.
+fn pareto_front_indices_refs(objectives: &[&[f64]]) -> Vec<usize> {
+    let n = objectives.len();
+    let mut front = Vec::with_capacity(n);
+    for i in 0..n {
+        let dominated = (0..n).any(|j| j != i && dominates(objectives[j], objectives[i]));
         if !dominated {
             front.push(i);
         }
@@ -177,10 +209,13 @@ pub fn pareto_front_of<G: Genome>(population: &Population<G, Vec<f64>>) -> Vec<u
 pub(crate) fn pareto_front_of_pool<'a, G: Genome>(
     pool: impl Iterator<Item = &'a Individual<G, Vec<f64>>>,
 ) -> Vec<usize> {
-    let objectives: Vec<Vec<f64>> = pool
-        .map(|individual| individual.objective().clone())
+    // Borrow the objective slices instead of cloning them: the front
+    // computation only reads, and this turns n objective-vector
+    // allocations into one slice-reference vector.
+    let objectives: Vec<&[f64]> = pool
+        .map(|individual| individual.objective().as_slice())
         .collect();
-    pareto_front_indices(&objectives)
+    pareto_front_indices_refs(&objectives)
 }
 
 /// Pareto tournament selection: pick `size` random contenders, then a random
@@ -223,14 +258,16 @@ impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoTournament {
         let len = individuals.len();
         // `size` distinct contenders, clamped to the population size.
         let k = self.size.min(len);
-        let contestants: Vec<usize> = rand::seq::index::sample(rng, len, k).into_vec();
-        let objectives: Vec<Vec<f64>> = contestants
+        let contestants = sample_indices(rng, len, k);
+        // Borrowed objective slices: no per-contestant clone, the front
+        // computation only reads.
+        let objectives: Vec<&[f64]> = contestants
             .iter()
-            .map(|&idx| individuals[idx].objective().clone())
+            .map(|&idx| individuals[idx].objective().as_slice())
             .collect();
         // Pareto front within the contenders (local indices `0..k`); a single
         // non-dominated point always remains, so the front is never empty.
-        let front = pareto_front_indices(&objectives);
+        let front = pareto_front_indices_refs(&objectives);
         let pick = front[rng.random_range(0..front.len())];
         &individuals[contestants[pick]]
     }

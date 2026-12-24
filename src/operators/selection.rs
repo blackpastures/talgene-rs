@@ -36,6 +36,7 @@ use rand::Rng;
 
 use crate::genome::{Genome, Seq};
 use crate::individual::{Individual, Population};
+use crate::sampling::sample_indices;
 
 /// Chooses one parent individual from a population.
 ///
@@ -103,7 +104,8 @@ impl<G: Genome, R: Rng> Selector<G, R> for Tournament {
         let k = self.size.min(len);
         let mut best_idx = 0;
         let mut best_fitness = f64::NEG_INFINITY;
-        for idx in rand::seq::index::sample(rng, len, k) {
+        let contestants = sample_indices(rng, len, k);
+        for &idx in contestants.iter() {
             let fitness = *individuals[idx].objective();
             if fitness > best_fitness {
                 best_fitness = fitness;
@@ -125,13 +127,16 @@ pub struct Roulette;
 impl<G: Genome, R: Rng> Selector<G, R> for Roulette {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let individuals = population.individuals();
+        let len = individuals.len();
         let min = individuals
             .iter()
             .map(|i| *i.objective())
             .fold(f64::INFINITY, f64::min);
         let shift = if min < 0.0 { -min } else { 0.0 };
-        let weights: Vec<f64> = individuals.iter().map(|i| *i.objective() + shift).collect();
-        let idx = weighted_index(&weights, rng);
+        // Weights are computed on the fly instead of materialized into a
+        // vector: the sum pass and the dart walk recompute the same
+        // value per index, trading one allocation for cheap re-reads.
+        let idx = weighted_index_f(len, |i| *individuals[i].objective() + shift, rng);
         &individuals[idx]
     }
 }
@@ -140,6 +145,12 @@ impl<G: Genome, R: Rng> Selector<G, R> for Roulette {
 ///
 /// `k` is clamped to the population size. Classic truncation (breed only
 /// from the best half) corresponds to `k = len / 2`.
+///
+/// Tie caveat: when fitness ties straddle the `k`-th position, which of
+/// the tied individuals makes it into the top `k` is unspecified (the
+/// selection is a partial sort, not a full order). Never rely on a
+/// specific tied individual being selected; seeded runs are still
+/// reproducible within a version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Truncation {
     k: usize,
@@ -166,9 +177,21 @@ impl Truncation {
 
 impl<G: Genome, R: Rng> Selector<G, R> for Truncation {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
-        let sorted = population.sorted_fittest_first();
-        let k = self.k.min(sorted.len());
-        sorted[rng.random_range(0..k)]
+        let k = self.k.min(population.len());
+        if k == population.len() {
+            // Uniform over the whole population: the rank order is
+            // irrelevant, so skip the sort entirely.
+            let individuals = population.individuals();
+            return &individuals[rng.random_range(0..k)];
+        }
+        // Only the top k matter: partition them out in O(n), then order
+        // the k winners. The fittest k are the same set a full sort
+        // would produce, but ties straddling the k-th position may fall
+        // to a different member than the full sort would have picked.
+        let mut top: Vec<&Individual<G, f64>> = population.iter().collect();
+        top.select_nth_unstable_by(k - 1, |a, b| b.cmp(a));
+        top[..k].sort_unstable_by(|a, b| b.cmp(a));
+        top[rng.random_range(0..k)]
     }
 }
 
@@ -229,12 +252,9 @@ impl<G: Genome, R: Rng> Selector<G, R> for LinearRank {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let sorted = population.sorted_fittest_first();
         let n = sorted.len();
-        let weights: Vec<f64> = sorted
-            .iter()
-            .enumerate()
-            .map(|(rank, _)| self.weight(rank, n))
-            .collect();
-        let idx = weighted_index(&weights, rng);
+        // Rank weights are pure arithmetic, so recompute them per pass
+        // instead of materializing the vector.
+        let idx = weighted_index_f(n, |rank| self.weight(rank, n), rng);
         sorted[idx]
     }
 }
@@ -261,11 +281,15 @@ impl<G: Genome, R: Rng> Selector<G, R> for StochasticUniversal {
         let shift = if min < 0.0 { -min } else { 0.0 };
 
         // Classic SUS wheel: individuals sorted by ascending fitness,
-        // weights shifted positive.
+        // weights shifted positive and computed on the fly (the walk
+        // only reads them once each, so materializing costs an
+        // allocation for nothing).
         let mut ascending: Vec<&Individual<G>> = individuals.iter().collect();
         ascending.sort_unstable();
-        let weights: Vec<f64> = ascending.iter().map(|i| *i.objective() + shift).collect();
-        let total: f64 = weights.iter().sum();
+        let mut total = 0.0;
+        for ind in &ascending {
+            total += *ind.objective() + shift;
+        }
         // Uniform fallback when the wheel has no positive total (zero,
         // negative or NaN weights must not wedge the GA loop).
         if total <= 0.0 || total.is_nan() {
@@ -278,10 +302,10 @@ impl<G: Genome, R: Rng> Selector<G, R> for StochasticUniversal {
         let pointer = (sector as f64 + rng.random::<f64>()) * spacing;
 
         let mut cumulative = 0.0;
-        for (idx, &weight) in weights.iter().enumerate() {
-            cumulative += weight;
+        for ind in &ascending {
+            cumulative += *ind.objective() + shift;
             if pointer < cumulative {
-                return ascending[idx];
+                return ind;
             }
         }
         ascending[n - 1]
@@ -373,16 +397,30 @@ impl ExponentialRank {
 impl<G: Genome, R: Rng> Selector<G, R> for ExponentialRank {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let sorted = population.sorted_fittest_first();
-        // Fittest-first weights: 1, c_base, c_base^2, ... (built
-        // multiplicatively so deep ranks underflow to zero gracefully).
-        let mut weights = Vec::with_capacity(sorted.len());
+        let n = sorted.len();
+        // Fittest-first weights: 1, c_base, c_base^2, ... Built
+        // multiplicatively (carrying the running product through both
+        // passes) so deep ranks underflow to zero gracefully, exactly as
+        // the materialized version did.
+        let mut total = 0.0;
         let mut w = 1.0;
-        for _ in 0..sorted.len() {
-            weights.push(w);
+        for _ in 0..n {
+            total += w;
             w *= self.c_base;
         }
-        let idx = weighted_index(&weights, rng);
-        sorted[idx]
+        if total <= 0.0 || total.is_nan() {
+            return sorted[rng.random_range(0..n)];
+        }
+        let mut dart = rng.random::<f64>() * total;
+        let mut w = 1.0;
+        for ind in &sorted {
+            dart -= w;
+            if dart <= 0.0 {
+                return ind;
+            }
+            w *= self.c_base;
+        }
+        sorted[n - 1]
     }
 }
 
@@ -502,6 +540,36 @@ fn weighted_index<R: Rng + ?Sized>(weights: &[f64], rng: &mut R) -> usize {
         }
     }
     weights.len() - 1
+}
+
+/// Cumulative-weight draw with weights computed on the fly by `weight`.
+///
+/// `weight` must be a pure function of its index: the total is summed in
+/// one sequential pass and the dart walk recomputes the weights in a
+/// second pass, so stateful or nondeterministic weights would desync the
+/// two passes. Fallback and RNG consumption match [`weighted_index`]
+/// exactly, and the summation order (sequential, `0..len`) keeps the
+/// floating-point total bit-identical to summing a materialized slice.
+fn weighted_index_f<R: Rng + ?Sized>(
+    len: usize,
+    weight: impl Fn(usize) -> f64,
+    rng: &mut R,
+) -> usize {
+    let mut total = 0.0;
+    for i in 0..len {
+        total += weight(i);
+    }
+    if total <= 0.0 || total.is_nan() {
+        return rng.random_range(0..len);
+    }
+    let mut dart = rng.random::<f64>() * total;
+    for i in 0..len {
+        dart -= weight(i);
+        if dart <= 0.0 {
+            return i;
+        }
+    }
+    len - 1
 }
 
 #[cfg(test)]

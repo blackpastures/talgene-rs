@@ -93,9 +93,25 @@
 //! - **`rayon`**: evaluates each generation's offspring in parallel,
 //!   enables `Population::evaluate_par`, and steps the [`Islands`] in
 //!   parallel. The fitness function must then be `Send + Sync`.
+//!   Parallel evaluation pays off only when one genome's evaluation
+//!   costs far more than rayon's task overhead (roughly a microsecond):
+//!   with cheap fitness the per-generation synchronization dominates
+//!   and runs regress (measured 28% to 128% slower on cheap
+//!   OneMax-style workloads), while workloads with real per-genome work
+//!   scale well (about 3.9x on four physical cores).
 //! - **`serde`**: derives `Serialize`/`Deserialize` for the built-in
 //!   encodings ([`Bits`], [`Permutation`], [`Floats`]) plus [`Individual`]
 //!   and [`Population`], so runs and populations can be saved and resumed.
+//!
+//! ## Building for speed
+//!
+//! A library cannot set codegen flags for downstream builds, so the
+//! biggest remaining lever is on your side: build benchmark and release
+//! binaries with `RUSTFLAGS="-C target-cpu=native"` on the target
+//! machine. Bit-loop workloads then vectorize: measured up to 59%
+//! faster on hamming distance and 42% on uniform crossover. Tiny inner
+//! loops can occasionally codegen worse on a newer ISA, so measure your
+//! own workload before shipping it.
 
 pub mod converge;
 pub mod encoding;
@@ -105,6 +121,7 @@ pub mod individual;
 pub mod island;
 pub mod multiobjective;
 pub mod operators;
+mod sampling;
 pub mod scalarize;
 pub mod steady_state;
 

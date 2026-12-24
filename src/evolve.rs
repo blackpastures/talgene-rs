@@ -28,6 +28,7 @@
 //!
 //! Or run to completion in one call with [`Evolver::run`].
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rand::Rng;
@@ -35,6 +36,7 @@ use rand::Rng;
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
 use crate::operators::{Crossover, Mutator, Random, Selector};
+use crate::sampling::sample_indices;
 
 /// A snapshot of one generation of the evolution.
 ///
@@ -55,7 +57,10 @@ use crate::operators::{Crossover, Mutator, Random, Selector};
 #[derive(Clone, Debug)]
 pub struct Generation<G: Genome, O = f64> {
     index: usize,
-    population: Population<G, O>,
+    // Shared with the engine that produced this generation: handing the
+    // population over costs a refcount bump instead of a deep clone.
+    // `into_population` clones only when the engine still holds its handle.
+    population: Arc<Population<G, O>>,
     best_ever: Option<Individual<G, O>>,
     stagnation: usize,
     evaluations: usize,
@@ -69,7 +74,7 @@ impl<G: Genome, O> Generation<G, O> {
     /// Pareto front is always empty for these engines.
     pub(crate) fn new(
         index: usize,
-        population: Population<G, O>,
+        population: Arc<Population<G, O>>,
         best_ever: Option<Individual<G, O>>,
         stagnation: usize,
         evaluations: usize,
@@ -91,7 +96,7 @@ impl<G: Genome, O> Generation<G, O> {
     /// generation's summary.
     pub(crate) fn with_front(
         index: usize,
-        population: Population<G, O>,
+        population: Arc<Population<G, O>>,
         front: Vec<usize>,
         evaluations: usize,
         has_solution: bool,
@@ -115,14 +120,21 @@ impl<G: Genome, O> Generation<G, O> {
 
     /// The population of this generation.
     #[must_use]
-    pub const fn population(&self) -> &Population<G, O> {
+    pub fn population(&self) -> &Population<G, O> {
         &self.population
     }
 
     /// Consume the generation, returning its population.
+    ///
+    /// Moves the population out when this is the only handle to it, and
+    /// clones otherwise (the engine keeps its own handle while it breeds
+    /// the next generation).
     #[must_use]
-    pub fn into_population(self) -> Population<G, O> {
-        self.population
+    pub fn into_population(self) -> Population<G, O>
+    where
+        O: Clone,
+    {
+        Arc::unwrap_or_clone(self.population)
     }
 
     /// Objective evaluations the engine had spent when this generation was
@@ -571,10 +583,11 @@ pub trait Objective: sealed::Sealed + Clone {
     /// Finalize a finished population into a [`Generation`].
     ///
     /// Scalar generations carry the best-ever / stagnation summary; vector
-    /// generations carry the Pareto front indices.
+    /// generations carry the Pareto front indices. The population is
+    /// shared (`Arc`) between the engine and the generation.
     fn finish<G: Genome>(
         index: usize,
-        population: Population<G, Self>,
+        population: Arc<Population<G, Self>>,
         best_ever: Option<&Individual<G, Self>>,
         stagnation: usize,
         evaluations: usize,
@@ -646,7 +659,7 @@ impl Objective for f64 {
 
     fn finish<G: Genome>(
         index: usize,
-        population: Population<G, Self>,
+        population: Arc<Population<G, Self>>,
         best_ever: Option<&Individual<G, Self>>,
         stagnation: usize,
         evaluations: usize,
@@ -704,12 +717,28 @@ impl Objective for Vec<f64> {
             return Population::new(offspring.into_iter().take(size).collect());
         }
 
-        // Pool parents and offspring.
-        let mut pool: Vec<Individual<G, Self>> = Vec::with_capacity(2 * size);
-        pool.extend(parents.iter().cloned());
-        pool.extend(offspring);
-
-        let front = crate::multiobjective::pareto_front_of_pool(pool.iter());
+        // Pool parents and offspring by reference: the dominance pass
+        // compares both sources without materializing a cloned pool, and
+        // each survivor is copied at most once (cloned out of the parents
+        // or moved out of the offspring store). The index space is
+        // `parents` then `offspring`, exactly the pool this used to build,
+        // so the front, the sampling draws and the survivor order are
+        // bit-identical to the cloning version.
+        let n_parents = parents.len();
+        let front =
+            crate::multiobjective::pareto_front_of_pool(parents.iter().chain(offspring.iter()));
+        let mut store: Vec<Option<Individual<G, Self>>> = offspring.into_iter().map(Some).collect();
+        let pool_len = n_parents + store.len();
+        let take =
+            |idx: usize, store: &mut Vec<Option<Individual<G, Self>>>| -> Individual<G, Self> {
+                if idx < n_parents {
+                    parents.individuals()[idx].clone()
+                } else {
+                    store[idx - n_parents]
+                        .take()
+                        .expect("survivor index visited once")
+                }
+            };
         let mut next: Vec<Individual<G, Self>> = Vec::with_capacity(size);
 
         if front.len() >= size {
@@ -717,28 +746,28 @@ impl Objective for Vec<f64> {
             let chosen: Vec<usize> = if front.len() == size {
                 front
             } else {
-                let mut sub = rand::seq::index::sample(rng, front.len(), size).into_vec();
+                let mut sub = sample_indices(rng, front.len(), size).into_vec();
                 sub.sort_unstable();
                 sub.into_iter().map(|j| front[j]).collect()
             };
             for idx in chosen {
-                next.push(pool[idx].clone());
+                next.push(take(idx, &mut store));
             }
         } else {
             // Keep the whole front, then fill the remainder from non-front pool
             // members. `need <= candidates` always holds here, so the fill is
             // sampling without replacement.
-            let mut in_front = vec![false; pool.len()];
+            let mut in_front = vec![false; pool_len];
             for &idx in &front {
                 in_front[idx] = true;
-                next.push(pool[idx].clone());
+                next.push(take(idx, &mut store));
             }
             let need = size - next.len();
-            let candidates: Vec<usize> = (0..pool.len()).filter(|&i| !in_front[i]).collect();
-            let mut fill = rand::seq::index::sample(rng, candidates.len(), need).into_vec();
+            let candidates: Vec<usize> = (0..pool_len).filter(|&i| !in_front[i]).collect();
+            let mut fill = sample_indices(rng, candidates.len(), need).into_vec();
             fill.sort_unstable();
             for j in fill {
-                next.push(pool[candidates[j]].clone());
+                next.push(take(candidates[j], &mut store));
             }
         }
 
@@ -756,7 +785,7 @@ impl Objective for Vec<f64> {
 
     fn finish<G: Genome>(
         index: usize,
-        population: Population<G, Self>,
+        population: Arc<Population<G, Self>>,
         _best_ever: Option<&Individual<G, Self>>,
         _stagnation: usize,
         evaluations: usize,
@@ -814,7 +843,9 @@ impl Objective for Vec<f64> {
 ///   ([`Evolver::stop_on_fitness`] and [`Evolver::stop_on_stagnation`] for
 ///   scalar search).
 pub struct Evolver<G: Genome, F, R: Rng, O = f64> {
-    population: Population<G, O>,
+    // Shared with each handed-out `Generation`: producing a generation
+    // costs a refcount bump instead of a deep clone of the population.
+    population: Arc<Population<G, O>>,
     objective: F,
     rng: R,
     selector: Box<dyn Selector<G, R, O> + Send + Sync>,
@@ -843,7 +874,7 @@ impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O> {
     /// Panics (via [`Population::new`]) if the population is empty.
     pub fn new(population: Population<G, O>, objective: F, rng: R) -> Self {
         Self {
-            population,
+            population: Arc::new(population),
             objective,
             rng,
             selector: O::default_selector(),
@@ -1070,17 +1101,8 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
 
     /// The current population (for inspection between generations).
     #[must_use]
-    pub const fn population(&self) -> &Population<G, O> {
+    pub fn population(&self) -> &Population<G, O> {
         &self.population
-    }
-
-    /// Mutable access to the current population.
-    ///
-    /// Mostly used by the island model's migration
-    /// ([`crate::island::Migrator`]) to inject immigrants; mutations take
-    /// effect in the next generation.
-    pub const fn population_mut(&mut self) -> &mut Population<G, O> {
-        &mut self.population
     }
 
     /// Whether the evolver has exhausted its conditions (or been exhausted
@@ -1107,6 +1129,22 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
     #[must_use]
     pub const fn evaluations(&self) -> usize {
         self.evaluations
+    }
+}
+
+impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O>
+where
+    O: Clone,
+{
+    /// Mutable access to the current population.
+    ///
+    /// Mostly used by the island model's migration
+    /// ([`crate::island::Migrator`]) to inject immigrants; mutations take
+    /// effect in the next generation. The mutation clones the population
+    /// first when a handed-out generation still shares it, so generations
+    /// already yielded are never affected.
+    pub fn population_mut(&mut self) -> &mut Population<G, O> {
+        Arc::make_mut(&mut self.population)
     }
 }
 
@@ -1175,14 +1213,14 @@ where
 
         let mut genomes: Vec<G> = Vec::with_capacity(size - elites.len());
         while elites.len() + genomes.len() < size {
-            let p1 = self
-                .selector
-                .select(&self.population, &mut self.rng)
-                .clone();
-            let p2 = self
-                .selector
-                .select(&self.population, &mut self.rng)
-                .clone();
+            // Keep the selected parents as borrowed references: crossover
+            // reads their genes inside a scoped block, so neither parent
+            // needs cloning. Only the no-crossover branch, which breeds a
+            // copy of `p1`, clones the genome it consumes. The selection
+            // and rate-draw order is unchanged, so seeded runs are
+            // bit-identical to the cloning version.
+            let p1 = self.selector.select(&self.population, &mut self.rng);
+            let p2 = self.selector.select(&self.population, &mut self.rng);
 
             let crosses =
                 self.crossover.is_some() && self.rng.random::<f64>() < self.crossover_rate;
@@ -1196,7 +1234,8 @@ where
                     genomes.push(self.mutate_offspring(c2));
                 }
             } else {
-                genomes.push(self.mutate_offspring(p1.genome().clone()));
+                let genome = p1.genome().clone();
+                genomes.push(self.mutate_offspring(genome));
             }
         }
 
@@ -1213,7 +1252,7 @@ where
 
     /// Consume a finished population into a [`Generation`], updating
     /// progress bookkeeping (dispatch) and checking termination conditions.
-    fn finish_generation(&mut self, population: Population<G, O>) -> Generation<G, O> {
+    fn finish_generation(&mut self, population: Arc<Population<G, O>>) -> Generation<G, O> {
         O::track_best(&mut self.best_ever, &mut self.stagnation, &population);
 
         let has_solution = self
@@ -1262,7 +1301,9 @@ where
     /// Produce the next generation, evaluating offspring serially.
     pub(crate) fn make_generation(&mut self) -> Generation<G, O> {
         if self.index == 0 {
-            let population = self.population.clone();
+            // Share the starting population with the generation: the
+            // engine keeps its handle, no deep clone needed.
+            let population = Arc::clone(&self.population);
             return self.finish_generation(population);
         }
         let (elites, genomes) = self.breed_genomes();
@@ -1272,17 +1313,17 @@ where
             .map(|g| Individual::evaluate(g, &self.objective))
             .collect();
         let size = self.population.len();
-        let population = O::survive(
+        let population = Arc::new(O::survive(
             &self.population,
             elites,
             evaluated,
             size,
             self.pareto_elitism,
             &mut self.rng,
-        );
-        // Keep the next population as the breeding stock; the clone is the
-        // cost of handing this generation to the caller.
-        self.population = population.clone();
+        ));
+        // Keep the next population as the breeding stock: one refcount
+        // bump instead of the deep clone this used to cost.
+        self.population = Arc::clone(&population);
         self.finish_generation(population)
     }
 
@@ -1339,7 +1380,9 @@ where
     /// parallel with rayon.
     pub(crate) fn make_generation(&mut self) -> Generation<G, O> {
         if self.index == 0 {
-            let population = self.population.clone();
+            // Share the starting population with the generation: the
+            // engine keeps its handle, no deep clone needed.
+            let population = Arc::clone(&self.population);
             return self.finish_generation(population);
         }
         let (elites, genomes) = self.breed_genomes();
@@ -1352,17 +1395,17 @@ where
                 .collect()
         };
         let size = self.population.len();
-        let population = O::survive(
+        let population = Arc::new(O::survive(
             &self.population,
             elites,
             evaluated,
             size,
             self.pareto_elitism,
             &mut self.rng,
-        );
-        // Keep the next population as the breeding stock; the clone is the
-        // cost of handing this generation to the caller.
-        self.population = population.clone();
+        ));
+        // Keep the next population as the breeding stock: one refcount
+        // bump instead of the deep clone this used to cost.
+        self.population = Arc::clone(&population);
         self.finish_generation(population)
     }
 
@@ -1484,6 +1527,32 @@ mod tests {
                 generation.index()
             );
         }
+    }
+
+    #[test]
+    fn population_mut_leaves_yielded_generations_unchanged() {
+        // Generations share the engine's population until they are the
+        // only handle to it, so `population_mut` must copy on write:
+        // an immigrant injected here may not reach a generation already
+        // handed out.
+        let mut ev = evolver(5);
+        let gen0 = ev.next().expect("first generation");
+        let before: Vec<f64> = gen0.population().iter().map(|i| *i.objective()).collect();
+
+        let genome = ev.population().individuals()[0].genome().clone();
+        ev.population_mut()
+            .replace(0, Individual::new(genome, -1.0));
+
+        let after: Vec<f64> = gen0.population().iter().map(|i| *i.objective()).collect();
+        assert_eq!(
+            before, after,
+            "yielded generation must not see the mutation"
+        );
+        assert_eq!(
+            *ev.population().individuals()[0].objective(),
+            -1.0,
+            "the engine must see the mutation"
+        );
     }
 
     #[test]
