@@ -35,5 +35,8 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --all-features --no-deps
 
-      - name: Example smoke test
+      - name: OneMax example smoke test
         run: cargo run --example onemax
+
+      - name: Pareto example smoke test
+        run: cargo run --example pareto
