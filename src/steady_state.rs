@@ -125,6 +125,9 @@ pub struct SteadyStateEvolver<G: Genome, F, R: Rng> {
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed repair hook; see `repair`
     repair: Option<Box<dyn Fn(&mut G) + Send + Sync>>,
+    // One-shot flag: set by `repair`, consumed by the first step, which
+    // repairs and re-evaluates the seed population.
+    repair_pending: bool,
     best_ever: Option<Individual<G>>,
     stagnation: usize,
     evaluations: usize,
@@ -152,6 +155,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
             conditions: Vec::new(),
             solution_when: None,
             repair: None,
+            repair_pending: false,
             best_ever: None,
             stagnation: 0,
             evaluations: 0,
@@ -393,13 +397,19 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     /// Repair hook: applied to every bred child after breeding and
     /// before evaluation. Use it to enforce genome invariants the
     /// operators may violate (e.g. clamping float genes back into
-    /// bounds). The initial population is not repaired.
+    /// bounds).
+    ///
+    /// When this hook is configured, the initial population is repaired
+    /// and re-evaluated before the first step, so seeds are held to the
+    /// same invariant; the re-evaluation is not counted in
+    /// [`evaluations`](Self::evaluations) (seed evaluation never was).
     #[must_use]
     pub fn repair<P>(mut self, repair: P) -> Self
     where
         P: Fn(&mut G) + Send + Sync + 'static,
     {
         self.repair = Some(Box::new(repair));
+        self.repair_pending = true;
         self
     }
 
@@ -441,10 +451,41 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R>
 where
     F: Fn(&G) -> f64,
 {
+    /// Repair and re-evaluate the seed population, once, when a repair
+    /// hook is configured (the steady-state mirror of the generational
+    /// [`Evolver`](crate::Evolver) seed pass). The re-evaluation is not
+    /// counted in [`evaluations`](Self::evaluations).
+    fn repair_seeds(&mut self) {
+        self.repair_pending = false;
+        let Some(repair) = self.repair.as_ref() else {
+            return;
+        };
+        let mut genomes: Vec<G> = self
+            .population
+            .individuals()
+            .iter()
+            .map(|ind| ind.genome().clone())
+            .collect();
+        for genome in &mut genomes {
+            repair(genome);
+        }
+        let fitness = &self.fitness;
+        let individuals: Vec<Individual<G>> = genomes
+            .into_iter()
+            .map(|genome| Individual::evaluate(genome, fitness))
+            .collect();
+        *std::sync::Arc::make_mut(&mut self.population) = Population::new(individuals);
+    }
+
     /// Select a pair of parents, breed one or two gated, repaired
     /// children, evaluate them, and replace the configured slots.
     /// Returns the post-replacement snapshot.
     fn step(&mut self) -> Generation<G> {
+        // The seed pass runs ahead of the first breeding step, so a
+        // malformed seed is never evaluated or replaced-as-best.
+        if self.repair_pending {
+            self.repair_seeds();
+        }
         let size = self.population.len();
         let replace = self.replace_size.min(size);
 
@@ -828,21 +869,76 @@ mod tests {
     }
 
     #[test]
-    fn repair_hook_applies_to_children() {
-        // A two-individual population with `replace_worst(2)` replaces
-        // both slots in a single step (two children, two slots), so
-        // after one step every individual is a repaired child. The hook
-        // forces bit 0 on; individual 1 of `toy(2)` starts without it,
-        // so the assertion is meaningful.
+    fn repair_hook_applies_to_seeds_and_children() {
+        // The hook runs once per seed genome (the one-shot seed pass)
+        // plus once per bred child: toy(2) with crossover breeds two
+        // children in a single step, and replace_worst(2) puts both in
+        // the population. The hook also forces bit 0 on, and individual
+        // 1 of toy(2) starts without it, so the final assertion is
+        // meaningful for both seeds and children.
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = std::sync::Arc::clone(&calls);
         let mut e = toy(2)
             .cross(SinglePoint)
             .replace_worst(2)
-            .repair(|g: &mut Bits| g.set(0, true));
+            .repair(move |g: &mut Bits| {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                g.set(0, true);
+            });
+        e.step();
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            4,
+            "the hook must run on both seeds and both bred children"
+        );
+        assert!(
+            e.population().iter().all(|i| i.genome().get(0)),
+            "every individual must satisfy the repair invariant"
+        );
+    }
+
+    #[test]
+    fn repair_hook_repairs_and_reevaluates_seeds() {
+        // A seed with a fabricated objective must be repaired and
+        // re-evaluated before the first step: the hook forces bit 0 on,
+        // and the fabricated 42.0 may never reach the best-ever tracking.
+        // Without the re-evaluation the stale 42.0 would rank as the
+        // fittest and survive replacement; with it, seed 0 re-evaluates
+        // to 2.0 (bits 0 and 1), lands in the worst slot, and the
+        // replacement child (a clone of the fittest parent) takes over.
+        let population = Population::new(vec![
+            Individual::new(
+                Bits::from_bools(&[false, true, false, false, false, false, false, false]),
+                42.0,
+            ),
+            Individual::new(Bits::from_bools(&[true; 8]), 8.0),
+        ]);
+        let mut e = SteadyStateEvolver::new(
+            population,
+            onemax as fn(&Bits) -> f64,
+            StdRng::seed_from_u64(31),
+        )
+        .repair(|g: &mut Bits| g.set(0, true))
+        .replace_worst(1);
         e.step();
         assert!(
             e.population().iter().all(|i| i.genome().get(0)),
-            "repair hook must run on every bred child before evaluation"
+            "seeds must be repaired before the first step"
         );
+        assert!(
+            e.population().iter().all(|i| *i.objective() != 42.0),
+            "the fabricated objective must be replaced by a re-evaluation"
+        );
+        assert_eq!(
+            *e.best_ever()
+                .expect("best_ever set with the first step")
+                .objective(),
+            8.0,
+            "the fabricated objective must never enter best_ever"
+        );
+        // The seed pass itself is not counted: one bred child, one
+        // evaluation.
+        assert_eq!(e.evaluations(), 1);
     }
 
     #[test]

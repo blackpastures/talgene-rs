@@ -724,6 +724,13 @@ where
     /// Advance every island by one generation, migrating when due, and
     /// return the merged generation.
     fn step(&mut self) -> Generation<G> {
+        // The seed repair pass (if a hook is configured) must run before
+        // generation 0 is merged and before the first breeding step, so
+        // malformed seeds never reach the merged population or the
+        // best-ever tracking.
+        for ev in &mut self.evolvers {
+            ev.repair_seeds_if_pending();
+        }
         if self.index > 0 {
             for ev in &mut self.evolvers {
                 ev.make_generation();
@@ -791,6 +798,13 @@ where
     /// Advance every island by one generation in parallel (rayon),
     /// migrating when due, and return the merged generation.
     fn step(&mut self) -> Generation<G> {
+        // The seed repair pass (if a hook is configured) must run before
+        // generation 0 is merged and before the first breeding step, so
+        // malformed seeds never reach the merged population or the
+        // best-ever tracking.
+        for ev in &mut self.evolvers {
+            ev.repair_seeds_if_pending();
+        }
         if self.index > 0 {
             use rayon::prelude::*;
             self.evolvers.par_iter_mut().for_each(|ev| {
@@ -1248,6 +1262,30 @@ mod tests {
         assert_eq!(result.generations_run(), 3);
         assert_eq!(result.evaluations(), 16);
         assert_eq!(result.generation().evaluations(), 16);
+    }
+
+    #[test]
+    fn repair_inside_configure_applies_to_island_seeds() {
+        // Islands skip generation 0 and merge it without breeding, so
+        // the seed pass must run ahead of the merge as well as ahead of
+        // the first breeding step: every merged generation must show
+        // repaired genomes.
+        let mut islands = Islands::new(
+            2,
+            8,
+            |rng| Bits::random(6, rng),
+            onemax,
+            StdRng::seed_from_u64(26),
+        )
+        .configure(|ev| ev.repair(|g: &mut Bits| g.set(0, true)))
+        .max_generations(2);
+        for generation in &mut islands {
+            assert!(
+                generation.population().iter().all(|i| i.genome().get(0)),
+                "island seeds must be repaired by generation {}",
+                generation.index()
+            );
+        }
     }
 
     #[test]

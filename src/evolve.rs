@@ -862,6 +862,9 @@ pub struct Evolver<G: Genome, F, R: Rng, O = f64> {
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed repair hook; see `repair`
     repair: Option<Box<dyn Fn(&mut G) + Send + Sync>>,
+    // One-shot flag: set by `repair`, consumed by the first generation
+    // call, which repairs and re-evaluates the seed population.
+    repair_pending: bool,
     best_ever: Option<Individual<G, O>>,
     stagnation: usize,
     evaluations: usize,
@@ -889,6 +892,7 @@ impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O> {
             conditions: Vec::new(),
             solution_when: None,
             repair: None,
+            repair_pending: false,
             best_ever: None,
             stagnation: 0,
             evaluations: 0,
@@ -1069,9 +1073,15 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
     ///
     /// Use this to enforce genome invariants the operators can break (a
     /// segment-swap crossover on a permutation, say): this hook is where
-    /// a [`Genome`]-level repair capability is applied. Elites and the
-    /// initial population are not repaired; they are assumed valid
-    /// already.
+    /// a [`Genome`]-level repair capability is applied.
+    ///
+    /// The initial population is held to the same invariant: when this
+    /// hook is configured, the seeds are repaired and re-evaluated before
+    /// the first generation is bred or yielded, so a malformed seed can
+    /// never be evaluated or carried into the best-ever tracking. The
+    /// re-evaluation pass is not counted in [`evaluations`](Self::evaluations)
+    /// (seed evaluation never was). Elites skip repair: everything the
+    /// engine breeds or keeps is already valid.
     ///
     /// ```
     /// use talgene::prelude::*;
@@ -1098,6 +1108,7 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
         P: Fn(&mut G) + Send + Sync + 'static,
     {
         self.repair = Some(Box::new(repair));
+        self.repair_pending = true;
         self
     }
 
@@ -1203,6 +1214,49 @@ where
         genome
     }
 
+    /// Repair and re-evaluate the seed population, once, when a repair
+    /// hook is configured.
+    ///
+    /// Seeds are evaluated at construction, before any hook can be set,
+    /// so without this pass a malformed genome could be evaluated and
+    /// carried into the best-ever tracking unrepaired. The pass runs on
+    /// the first generation call: before generation 0 is yielded, or
+    /// before the first breeding step for engines that skip generation
+    /// 0 (the island model merges generation 0 without breeding, so it
+    /// runs the pass ahead of the merge too). The re-evaluation is not
+    /// counted as an evaluation: seed evaluation never was.
+    fn repair_seeds(&mut self) {
+        self.repair_pending = false;
+        let Some(repair) = self.repair.as_ref() else {
+            return;
+        };
+        let mut genomes: Vec<G> = self
+            .population
+            .individuals()
+            .iter()
+            .map(|ind| ind.genome().clone())
+            .collect();
+        for genome in &mut genomes {
+            repair(genome);
+        }
+        let objective = &self.objective;
+        let individuals: Vec<Individual<G, O>> = genomes
+            .into_iter()
+            .map(|genome| Individual::evaluate(genome, objective))
+            .collect();
+        *Arc::make_mut(&mut self.population) = Population::new(individuals);
+    }
+
+    /// Crate-internal entry point: run [`repair_seeds`](Self::repair_seeds)
+    /// when a repair hook is configured and the seeds have not been
+    /// repaired yet. Idempotent: the one-shot flag makes later calls
+    /// no-ops.
+    pub(crate) fn repair_seeds_if_pending(&mut self) {
+        if self.repair_pending {
+            self.repair_seeds();
+        }
+    }
+
     /// Breed the next generation's genomes (no objective evaluation yet):
     /// returns the elite individuals (surviving unchanged) plus the freshly
     /// bred, not-yet-evaluated genomes. Splitting breeding from evaluation
@@ -1302,6 +1356,7 @@ where
 {
     /// Produce the next generation, evaluating offspring serially.
     pub(crate) fn make_generation(&mut self) -> Generation<G, O> {
+        self.repair_seeds_if_pending();
         if self.index == 0 {
             // Share the starting population with the generation: the
             // engine keeps its handle, no deep clone needed.
@@ -1381,6 +1436,7 @@ where
     /// Produce the next generation, evaluating offspring genomes in
     /// parallel with rayon.
     pub(crate) fn make_generation(&mut self) -> Generation<G, O> {
+        self.repair_seeds_if_pending();
         if self.index == 0 {
             // Share the starting population with the generation: the
             // engine keeps its handle, no deep clone needed.
@@ -1457,8 +1513,9 @@ where
 #[cfg(test)]
 mod tests {
     // Tests use exactly representable values, so small index casts are
-    // intentional.
-    #![allow(clippy::cast_precision_loss)]
+    // intentional and strict float comparisons are safe (the objective
+    // values under test are bit counts).
+    #![allow(clippy::cast_precision_loss, clippy::float_cmp)]
 
     use rand::SeedableRng;
     use rand::rngs::StdRng;
@@ -1570,6 +1627,65 @@ mod tests {
                 *result.best().objective()
             );
         }
+    }
+
+    #[test]
+    fn repair_hook_repairs_and_reevaluates_seeds() {
+        // Seeds are evaluated at construction, before any hook exists,
+        // so a malformed seed with a fabricated objective must be
+        // repaired and re-evaluated before generation 0 is yielded: the
+        // hook forces bit 0 on, and the fabricated 42.0 may never reach
+        // the best-ever tracking.
+        let malformed = Bits::from_bools(&[false, true, false, false, false, false, false, false]);
+        let population = Population::new(vec![
+            Individual::new(malformed, 42.0),
+            Individual::new(Bits::from_bools(&[true; 8]), 8.0),
+        ]);
+        let mut ev = Evolver::new(
+            population,
+            onemax as fn(&Bits) -> f64,
+            StdRng::seed_from_u64(31),
+        )
+        .repair(|g: &mut Bits| g.set(0, true))
+        .max_generations(2);
+
+        let gen0 = ev.next().expect("gen 0");
+        assert!(
+            gen0.population().iter().all(|i| i.genome().get(0)),
+            "seeds must be repaired before generation 0"
+        );
+        // Re-evaluation: repaired bit 0 plus the pre-existing bit 1
+        // give 2 ones, replacing the fabricated 42.0.
+        assert_eq!(*gen0.population().individuals()[0].objective(), 2.0);
+        assert_eq!(
+            *gen0.best_ever().objective(),
+            8.0,
+            "the fabricated objective must never enter best_ever"
+        );
+
+        // The rest of the run breeds normally; the seed pass itself is
+        // not counted in the evaluation budget (population 2 with the
+        // default elitism 1: one offspring in generation 1).
+        ev.by_ref().count();
+        assert_eq!(ev.evaluations(), 1);
+    }
+
+    #[test]
+    fn seeds_are_trusted_without_a_repair_hook() {
+        // Contract: without a configured hook the engine never touches
+        // the seed population; its validity is the caller's.
+        let population = Population::new(vec![
+            Individual::new(Bits::from_bools(&[false; 8]), 42.0),
+            Individual::new(Bits::from_bools(&[true; 8]), 8.0),
+        ]);
+        let mut ev = Evolver::new(
+            population,
+            onemax as fn(&Bits) -> f64,
+            StdRng::seed_from_u64(31),
+        )
+        .max_generations(1);
+        let gen0 = ev.next().expect("gen 0");
+        assert_eq!(*gen0.population().individuals()[0].objective(), 42.0);
     }
 
     #[test]
