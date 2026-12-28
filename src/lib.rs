@@ -139,13 +139,15 @@ pub use crate::island::{
     Clockwise, FullyConnected, Hypercube, IslandView, Islands, MetaMigration, Migrator,
     RandomAssignment, RandomGraph, Star,
 };
-pub use crate::multiobjective::{FrontSelector, MultiObjectiveEvolver, ParetoTournament};
+pub use crate::multiobjective::{
+    FrontSelector, MultiObjectiveEvolver, ParetoSurvival, ParetoTournament,
+};
 pub use crate::operators::{
-    Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
-    HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint,
-    Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased, PrefixOrder,
-    Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal,
-    Swap, Tournament, Truncation, Uniform,
+    Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
+    Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
+    MultiPoint, Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased,
+    PrefixOrder, Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
+    StochasticUniversal, Survival, Swap, Tournament, Truncation, Uniform,
 };
 pub use crate::steady_state::SteadyStateEvolver;
 
@@ -202,13 +204,15 @@ pub mod prelude {
         RandomAssignment, RandomGraph, Star,
     };
     pub use crate::minimize;
-    pub use crate::multiobjective::{FrontSelector, MultiObjectiveEvolver, ParetoTournament};
+    pub use crate::multiobjective::{
+        FrontSelector, MultiObjectiveEvolver, ParetoSurvival, ParetoTournament,
+    };
     pub use crate::operators::{
-        Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
-        HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint,
-        Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased, PrefixOrder,
-        Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
-        StochasticUniversal, Swap, Tournament, Truncation, Uniform,
+        Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
+        Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
+        MultiPoint, Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased,
+        PrefixOrder, Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
+        StochasticUniversal, Survival, Swap, Tournament, Truncation, Uniform,
     };
     pub use crate::steady_state::SteadyStateEvolver;
     pub use rand::rngs::StdRng;
