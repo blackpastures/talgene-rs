@@ -205,9 +205,20 @@ Evolver::random(size, init, fitness, rng)   // builder …
     .run()                                  // -> RunResult
 ```
 
-Without `.cross(..)`, offspring are mutated clones of a single parent;
-without `.mutate(..)`, they are exact clones. Both default rates are
-`1.0`.
+The defaults keep a bare builder search-ready: tournament selection of
+size 2 (a `ParetoTournament` of size 2 for vector objectives), one elite
+carried over each generation, and operator rates of `1.0`. Crossover and
+mutation are opt-in: without `.cross(..)`, offspring clone a single
+parent, and without `.mutate(..)`, no new genetic material ever enters
+the population, so configure at least a mutator for a run to search.
+
+Three entry points cover the common shapes. `Evolver::random` draws the
+initial population from the RNG; `Evolver::new` takes a `Population` you
+built yourself, for warm starts and resumed runs; `Islands` runs several
+evolvers at once and additionally requires `SeedableRng`, because it
+splits the master RNG into independent per-island streams. Every engine
+takes the `rand` RNG directly, so `StdRng::seed_from_u64` makes any run
+exactly reproducible.
 
 Prefer to watch the evolution unfold? The evolver is an iterator of
 generations:
@@ -251,7 +262,9 @@ Two build-level knobs move the needle more than anything else:
   per-genome work, evolution ran about 3.9x faster on four physical
   cores. On cheap fitness (OneMax-style `count_ones`) the
   per-generation synchronization dominates instead and runs get slower,
-  so leave it off for small, fast objectives.
+  so leave it off for small, fast objectives. Workers share the
+  objective, so it must be `Sync` (`Send + Sync` for `Islands`, whose
+  islands each run on a worker).
 - `target-cpu=native`: when you build the binary yourself,
   `RUSTFLAGS="-C target-cpu=native"` lets the bit loops vectorize:
   measured up to 59% faster on hamming distance and 42% on uniform
@@ -269,6 +282,8 @@ Two build-level knobs move the needle more than anything else:
   evolves independent populations in lockstep and periodically exchanges
   their best individuals through a `Migrator`: ring, star, fully
   connected, hypercube, random graph, random assignment, or your own.
+  Scalar objectives only: migration moves single individuals ranked by
+  one objective value, which vector objectives do not provide.
 - Adaptive rates: [`AdaptiveRates`](https://github.com/blackpastures/talgene-rs/blob/main/src/converge.rs)
   steers the crossover and mutation probabilities from population
   diversity, measured with `average_hamming_distance`.
@@ -285,6 +300,7 @@ Two build-level knobs move the needle more than anything else:
 ```text
 cargo run --release --example onemax    # 24-bit OneMax to the optimum
 cargo run --release --example knapsack  # 0/1 knapsack with penalty fitness
+cargo run --release --example pareto    # two conflicting objectives, Pareto front
 ```
 
 ## Acknowledgements

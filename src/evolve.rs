@@ -834,8 +834,9 @@ impl Objective for Vec<f64> {
 ///   [`ParetoTournament`](crate::multiobjective::ParetoTournament) of size
 ///   2 for vector objectives (tournament pressure in both worlds).
 /// - No crossover / no mutation until configured. Without a mutation
-///   operator, offspring are exact clones, so configure at least
-///   [`Evolver::mutate`] for a run to search.
+///   operator, no new genetic material ever enters the population:
+///   offspring only clone or recombine existing genomes, so configure
+///   at least [`Evolver::mutate`] for a run to search.
 /// - `crossover_rate` / `mutation_rate`: `1.0` (operators fire whenever
 ///   configured).
 /// - Elitism: `1` (scalar); Pareto-front elitism on (vector).
