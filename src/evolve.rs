@@ -35,8 +35,8 @@ use rand::Rng;
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operators::{Crossover, Mutator, Selector, Tournament};
-use crate::sampling::sample_indices;
+use crate::multiobjective::ParetoSurvival;
+use crate::operators::{Crossover, FitnessSurvival, Mutator, Selector, Survival, Tournament};
 
 /// A snapshot of one generation of the evolution.
 ///
@@ -530,44 +530,30 @@ mod sealed {
 /// How the engine treats one objective type.
 ///
 /// [`Evolver`] is generic over the objective type `O`; this trait carries
-/// the objective-kind-specific parts of the engine: the default selector,
-/// elite extraction, survivor selection, progress bookkeeping and result
-/// construction. It is sealed: implemented only for `f64` (scalar
-/// search, the default) and `Vec<f64>` (multi-objective search, see
+/// the objective-kind-specific parts of the engine: the default selector and
+/// survival operator, progress bookkeeping and result construction. It is
+/// sealed: implemented only for `f64` (scalar search, the default) and
+/// `Vec<f64>` (multi-objective search, see
 /// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver)).
 ///
 /// The two implementations differ exactly where the algorithms differ:
 ///
-/// - `f64`: fitness-ranked elites plus offspring survival, best-ever and
+/// - `f64`: fitness-ranked survival carrying elites over, best-ever and
 ///   stagnation bookkeeping, best-reporting results.
-/// - `Vec<f64>`: no elites, Pareto-front survival over parents and
-///   offspring, no progress bookkeeping, front-reporting results.
+/// - `Vec<f64>`: Pareto-front survival over parents and offspring, no
+///   progress bookkeeping, front-reporting results.
+///
+/// The survival operator is itself an open [`Survival`] value that can be
+/// replaced on the evolver (see [`Evolver::survive`]); the defaults here are
+/// just the starting point.
 pub trait Objective: sealed::Sealed + Clone {
     /// The parent selector a fresh evolver starts with.
     fn default_selector<G: Genome, R: Rng>() -> Box<dyn Selector<G, R, Self> + Send + Sync>;
 
-    /// Individuals that survive into the next generation unchanged: the
-    /// `count` best-ranked ones for scalar objectives; none for vector
-    /// objectives, whose survival is front-based.
-    fn elites<G: Genome>(
-        population: &Population<G, Self>,
-        count: usize,
-    ) -> Vec<Individual<G, Self>>;
-
-    /// Choose the next population of `size` individuals.
-    ///
-    /// `elites` survive unchanged, `offspring` are this generation's freshly
-    /// evaluated children, `parents` is the current population, and
-    /// `front_elitism` requests front-preserving survival. `rng` draws any
-    /// stochastic samples the policy needs.
-    fn survive<G: Genome, R: Rng>(
-        parents: &Population<G, Self>,
-        elites: Vec<Individual<G, Self>>,
-        offspring: Vec<Individual<G, Self>>,
-        size: usize,
-        front_elitism: bool,
-        rng: &mut R,
-    ) -> Population<G, Self>;
+    /// The survival operator a fresh evolver starts with: [`FitnessSurvival`]
+    /// carrying one elite for scalar objectives, [`ParetoSurvival`]
+    /// preserving the front for vector objectives.
+    fn default_survival<G: Genome, R: Rng>() -> Box<dyn Survival<G, R, Self> + Send + Sync>;
 
     /// Fold a finished generation into the run's progress state.
     ///
@@ -612,34 +598,8 @@ impl Objective for f64 {
         Box::new(Tournament::new(2))
     }
 
-    fn elites<G: Genome>(
-        population: &Population<G, Self>,
-        count: usize,
-    ) -> Vec<Individual<G, Self>> {
-        population
-            .sorted_fittest_first()
-            .into_iter()
-            .take(count)
-            .cloned()
-            .collect()
-    }
-
-    fn survive<G: Genome, R: Rng>(
-        _parents: &Population<G, Self>,
-        elites: Vec<Individual<G, Self>>,
-        offspring: Vec<Individual<G, Self>>,
-        size: usize,
-        _front_elitism: bool,
-        _rng: &mut R,
-    ) -> Population<G, Self> {
-        // Scalar survival: elites first, then the bred offspring, truncated
-        // to the population size. The truncation is a safety net: breeding
-        // already fills exactly `size` slots.
-        let mut pool: Vec<Individual<G, Self>> = Vec::with_capacity(size);
-        pool.extend(elites);
-        pool.extend(offspring);
-        pool.truncate(size);
-        Population::new(pool)
+    fn default_survival<G: Genome, R: Rng>() -> Box<dyn Survival<G, R, Self> + Send + Sync> {
+        Box::new(FitnessSurvival::new(1))
     }
 
     fn track_best<G: Genome>(
@@ -697,82 +657,8 @@ impl Objective for Vec<f64> {
         Box::new(crate::multiobjective::ParetoTournament::new(2))
     }
 
-    fn elites<G: Genome>(
-        _population: &Population<G, Self>,
-        _count: usize,
-    ) -> Vec<Individual<G, Self>> {
-        // Vector objectives have no fitness ranking; survival is front-based.
-        Vec::new()
-    }
-
-    fn survive<G: Genome, R: Rng>(
-        parents: &Population<G, Self>,
-        _elites: Vec<Individual<G, Self>>,
-        offspring: Vec<Individual<G, Self>>,
-        size: usize,
-        front_elitism: bool,
-        rng: &mut R,
-    ) -> Population<G, Self> {
-        if !front_elitism {
-            return Population::new(offspring.into_iter().take(size).collect());
-        }
-
-        // Pool parents and offspring by reference: the dominance pass
-        // compares both sources without materializing a cloned pool, and
-        // each survivor is copied at most once (cloned out of the parents
-        // or moved out of the offspring store). The index space is
-        // `parents` then `offspring`, exactly the pool this used to build,
-        // so the front, the sampling draws and the survivor order are
-        // bit-identical to the cloning version.
-        let n_parents = parents.len();
-        let front =
-            crate::multiobjective::pareto_front_of_pool(parents.iter().chain(offspring.iter()));
-        let mut store: Vec<Option<Individual<G, Self>>> = offspring.into_iter().map(Some).collect();
-        let pool_len = n_parents + store.len();
-        let take =
-            |idx: usize, store: &mut Vec<Option<Individual<G, Self>>>| -> Individual<G, Self> {
-                if idx < n_parents {
-                    parents.individuals()[idx].clone()
-                } else {
-                    store[idx - n_parents]
-                        .take()
-                        .expect("survivor index visited once")
-                }
-            };
-        let mut next: Vec<Individual<G, Self>> = Vec::with_capacity(size);
-
-        if front.len() >= size {
-            // The front covers (or overflows) the population: keep `size` of it.
-            let chosen: Vec<usize> = if front.len() == size {
-                front
-            } else {
-                let mut sub = sample_indices(rng, front.len(), size).into_vec();
-                sub.sort_unstable();
-                sub.into_iter().map(|j| front[j]).collect()
-            };
-            for idx in chosen {
-                next.push(take(idx, &mut store));
-            }
-        } else {
-            // Keep the whole front, then fill the remainder from non-front pool
-            // members. `need <= candidates` always holds here, so the fill is
-            // sampling without replacement.
-            let mut in_front = vec![false; pool_len];
-            for &idx in &front {
-                in_front[idx] = true;
-                next.push(take(idx, &mut store));
-            }
-            let need = size - next.len();
-            let candidates: Vec<usize> = (0..pool_len).filter(|&i| !in_front[i]).collect();
-            let mut fill = sample_indices(rng, candidates.len(), need).into_vec();
-            fill.sort_unstable();
-            for j in fill {
-                next.push(take(candidates[j], &mut store));
-            }
-        }
-
-        debug_assert_eq!(next.len(), size);
-        Population::new(next)
+    fn default_survival<G: Genome, R: Rng>() -> Box<dyn Survival<G, R, Self> + Send + Sync> {
+        Box::new(ParetoSurvival::new(true))
     }
 
     fn track_best<G: Genome>(
@@ -854,10 +740,9 @@ pub struct Evolver<G: Genome, F, R: Rng, O = f64> {
     selector: Box<dyn Selector<G, R, O> + Send + Sync>,
     crossover: Option<Box<dyn Crossover<G, R> + Send + Sync>>,
     mutation: Option<Box<dyn Mutator<G, R> + Send + Sync>>,
+    survival: Box<dyn Survival<G, R, O> + Send + Sync>,
     crossover_rate: f64,
     mutation_rate: f64,
-    elitism: usize,
-    pareto_elitism: bool,
     conditions: Vec<Box<dyn StopCondition<G, O> + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
@@ -886,10 +771,9 @@ impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O> {
             selector: O::default_selector(),
             crossover: None,
             mutation: None,
+            survival: O::default_survival(),
             crossover_rate: 1.0,
             mutation_rate: 1.0,
-            elitism: 1,
-            pareto_elitism: true,
             conditions: Vec::new(),
             solution_when: None,
             repair: None,
@@ -935,6 +819,19 @@ impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
         M: Mutator<G, R> + Send + Sync + 'static,
     {
         self.mutation = Some(Box::new(mutation));
+        self
+    }
+
+    /// Set the survival operator, which decides how the next generation is
+    /// formed from the parents and the offspring (default: [`FitnessSurvival`]
+    /// carrying one elite for scalar objectives, [`ParetoSurvival`] preserving
+    /// the front for vector objectives).
+    #[must_use]
+    pub fn survive<S>(mut self, survival: S) -> Self
+    where
+        S: Survival<G, R, O> + 'static,
+    {
+        self.survival = Box::new(survival);
         self
     }
 
@@ -1164,13 +1061,14 @@ where
 
 impl<G: Genome, F, R: Rng> Evolver<G, F, R, f64> {
     /// Number of top individuals carried over unchanged into the next
-    /// generation (default `1`). Clamped to the population size.
+    /// generation (default `1`). Clamped to the population size. Shorthand for
+    /// `.survive(FitnessSurvival::new(n))`.
     ///
     /// Scalar-only: vector-objective survival is front-based instead (see
     /// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver)).
     #[must_use]
-    pub const fn elitism(mut self, n: usize) -> Self {
-        self.elitism = n;
+    pub fn elitism(mut self, n: usize) -> Self {
+        self.survival = Box::new(FitnessSurvival::new(n));
         self
     }
 
@@ -1189,14 +1087,15 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R, f64> {
 
 impl<G: Genome, F, R: Rng> Evolver<G, F, R, Vec<f64>> {
     /// Whether the next generation preserves the Pareto front of parents and
-    /// offspring (default `true`).
+    /// offspring (default `true`). Shorthand for
+    /// `.survive(ParetoSurvival::new(enabled))`.
     ///
     /// When `false`, the bred offspring simply replace the population.
     /// Turning elitism off removes the guarantee that no front
     /// individual is lost.
     #[must_use]
-    pub const fn pareto_elitism(mut self, enabled: bool) -> Self {
-        self.pareto_elitism = enabled;
+    pub fn pareto_elitism(mut self, enabled: bool) -> Self {
+        self.survival = Box::new(ParetoSurvival::new(enabled));
         self
     }
 }
@@ -1259,17 +1158,20 @@ where
     }
 
     /// Breed the next generation's genomes (no objective evaluation yet):
-    /// returns the elite individuals (surviving unchanged) plus the freshly
-    /// bred, not-yet-evaluated genomes. Splitting breeding from evaluation
+    /// returns the freshly bred, not-yet-evaluated genomes. The survival
+    /// operator decides how many are bred via [`Survival::offspring_quota`],
+    /// reserving the carry-over slots; splitting breeding from evaluation
     /// lets the `rayon` feature evaluate the genomes in parallel.
-    fn breed_genomes(&mut self) -> (Vec<Individual<G, O>>, Vec<G>) {
+    fn breed_genomes(&mut self) -> Vec<G> {
         let size = self.population.len();
-        // Elites survive unchanged (dispatch: scalar keeps the fitness-ranked
-        // top; vector keeps none, survival there is front-based).
-        let elites = O::elites(&self.population, self.elitism.min(size));
+        // The survival operator reserves the carry-over slots (the elites for
+        // scalar survival, the front members for Pareto survival) and the rest
+        // are bred. Which individuals survive is decided inside the operator,
+        // so this loop is objective-kind agnostic.
+        let quota = self.survival.offspring_quota(size);
 
-        let mut genomes: Vec<G> = Vec::with_capacity(size - elites.len());
-        while elites.len() + genomes.len() < size {
+        let mut genomes: Vec<G> = Vec::with_capacity(quota);
+        while genomes.len() < quota {
             // Keep the selected parents as borrowed references: crossover
             // reads their genes inside a scoped block, so neither parent
             // needs cloning. Only the no-crossover branch, which breeds a
@@ -1287,7 +1189,7 @@ where
                     cx.cross(p1.genome(), p2.genome(), &mut self.rng)
                 };
                 genomes.push(self.mutate_offspring(c1));
-                if elites.len() + genomes.len() < size {
+                if genomes.len() < quota {
                     genomes.push(self.mutate_offspring(c2));
                 }
             } else {
@@ -1297,14 +1199,15 @@ where
         }
 
         // Repair hook: enforce genome invariants after breeding, before
-        // evaluation (elites are carried over valid and skip this).
+        // evaluation (carried-over individuals are already valid and skip
+        // this).
         if let Some(repair) = &self.repair {
             for genome in &mut genomes {
                 repair(genome);
             }
         }
 
-        (elites, genomes)
+        genomes
     }
 
     /// Consume a finished population into a [`Generation`], updating
@@ -1364,21 +1267,18 @@ where
             let population = Arc::clone(&self.population);
             return self.finish_generation(population);
         }
-        let (elites, genomes) = self.breed_genomes();
+        let genomes = self.breed_genomes();
         self.evaluations += genomes.len();
         let evaluated: Vec<Individual<G, O>> = genomes
             .into_iter()
             .map(|g| Individual::evaluate(g, &self.objective))
             .collect();
         let size = self.population.len();
-        let population = Arc::new(O::survive(
-            &self.population,
-            elites,
-            evaluated,
-            size,
-            self.pareto_elitism,
-            &mut self.rng,
-        ));
+        let population =
+            Arc::new(
+                self.survival
+                    .survive(&self.population, evaluated, size, &mut self.rng),
+            );
         // Keep the next population as the breeding stock: one refcount
         // bump instead of the deep clone this used to cost.
         self.population = Arc::clone(&population);
@@ -1444,7 +1344,7 @@ where
             let population = Arc::clone(&self.population);
             return self.finish_generation(population);
         }
-        let (elites, genomes) = self.breed_genomes();
+        let genomes = self.breed_genomes();
         self.evaluations += genomes.len();
         let evaluated: Vec<Individual<G, O>> = {
             use rayon::prelude::*;
@@ -1454,14 +1354,11 @@ where
                 .collect()
         };
         let size = self.population.len();
-        let population = Arc::new(O::survive(
-            &self.population,
-            elites,
-            evaluated,
-            size,
-            self.pareto_elitism,
-            &mut self.rng,
-        ));
+        let population =
+            Arc::new(
+                self.survival
+                    .survive(&self.population, evaluated, size, &mut self.rng),
+            );
         // Keep the next population as the breeding stock: one refcount
         // bump instead of the deep clone this used to cost.
         self.population = Arc::clone(&population);
