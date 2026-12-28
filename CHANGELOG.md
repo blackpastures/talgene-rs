@@ -4,6 +4,52 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-28
+
+Default hardening and seed repair. The public API is unchanged; the
+scalar engines now apply fitness pressure out of the box, and a
+configured repair hook also repairs the seed population.
+
+### Added
+
+- A runnable Pareto evolution example (`cargo run --example pareto`):
+  two conflicting objectives over a bitset converge to the full
+  trade-off front. Smoke-tested in CI alongside OneMax.
+
+### Changed
+
+- The scalar engines now apply fitness pressure by default: `Evolver`
+  and `SteadyStateEvolver` select parents with a `Tournament` of size
+  2 (previously uniform `Random` selection), and `Evolver` keeps one
+  elite per generation (previously zero). This mirrors the
+  vector-objective defaults (`ParetoTournament` of size 2 and
+  Pareto-front survival), which already applied pressure out of the
+  box. The 0.1.1 behavior stays one call away:
+  `.select(Random).elitism(0)`.
+- Selection consumes the RNG differently, so seeded runs without an
+  explicit `.select()` produce different offspring than in 0.1.1.
+  Seeded runs remain exactly reproducible within a version.
+
+### Fixed
+
+- When a repair hook is configured, `Evolver`, `SteadyStateEvolver`
+  and `Islands` now repair and re-evaluate the seed population before
+  the first generation is bred or yielded: a malformed seed can no
+  longer be evaluated as-is or enter the best-ever tracking. Previously
+  the seed population was assumed valid and callers had to repair
+  every seed themselves. The re-evaluation is not counted in the
+  evaluation budget.
+
+### Documentation
+
+- The README covers the defaults at a glance, the three engine entry
+  points (`Evolver::random`, `Evolver::new`, `Islands`), and the
+  thread bounds the `rayon` feature imposes on the objective.
+- The island model is documented as scalar-only: migration moves
+  single individuals ranked by one objective value, which vector
+  objectives do not provide. `Islands::configure` documents the `Arc`
+  pattern for state shared across islands.
+
 ## [0.1.1] - 2026-12-20
 
 Operator clean-up and documentation updates. The public API is

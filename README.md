@@ -53,7 +53,7 @@ component of talgene takes a `rand` RNG.
 
 ```toml
 [dependencies]
-talgene = "0.1"
+talgene = "0.2"
 rand = "0.9"
 ```
 
@@ -62,7 +62,7 @@ parallel, and **`serde`** derives `Serialize`/`Deserialize` for the built-in
 encodings and populations, so a run can be saved to disk and resumed.
 
 ```toml
-talgene = { version = "0.1", features = ["rayon", "serde"] }
+talgene = { version = "0.2", features = ["rayon", "serde"] }
 ```
 
 ## Core concepts
