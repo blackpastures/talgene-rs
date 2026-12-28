@@ -165,8 +165,8 @@ reuse that value rather than re-evaluating it.
 
 Three small traits cover everything that changes a population:
 
-- `Selector` picks parents: uniformly at random (`Random`, the default),
-  by tournament (`Tournament`), proportionally to fitness (`Roulette`,
+- `Selector` picks parents: by tournament (`Tournament`, the default),
+  uniformly at random (`Random`), proportionally to fitness (`Roulette`,
   `Boltzmann`), by fitness rank (`LinearRank`, `ExponentialRank`,
   `StochasticUniversal`), or by proximity in gene space (`Neighborhood`).
 - `Crossover` recombines two parents into two offspring: segment swaps

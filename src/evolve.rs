@@ -35,7 +35,7 @@ use rand::Rng;
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operators::{Crossover, Mutator, Random, Selector};
+use crate::operators::{Crossover, Mutator, Selector, Tournament};
 use crate::sampling::sample_indices;
 
 /// A snapshot of one generation of the evolution.
@@ -609,7 +609,7 @@ pub trait Objective: sealed::Sealed + Clone {
 
 impl Objective for f64 {
     fn default_selector<G: Genome, R: Rng>() -> Box<dyn Selector<G, R, Self> + Send + Sync> {
-        Box::new(Random)
+        Box::new(Tournament::new(2))
     }
 
     fn elites<G: Genome>(
@@ -830,13 +830,15 @@ impl Objective for Vec<f64> {
 ///
 /// # Defaults
 ///
-/// - Selection: [`Random`] (uniform) for scalar objectives;
+/// - Selection: [`Tournament`] of size 2 for scalar objectives;
 ///   [`ParetoTournament`](crate::multiobjective::ParetoTournament) of size
-///   2 for vector objectives.
-/// - No crossover / no mutation until configured.
+///   2 for vector objectives (tournament pressure in both worlds).
+/// - No crossover / no mutation until configured. Without a mutation
+///   operator, offspring are exact clones, so configure at least
+///   [`Evolver::mutate`] for a run to search.
 /// - `crossover_rate` / `mutation_rate`: `1.0` (operators fire whenever
 ///   configured).
-/// - Elitism: `0` (scalar); Pareto-front elitism on (vector).
+/// - Elitism: `1` (scalar); Pareto-front elitism on (vector).
 /// - Termination: none; an evolver without a condition runs forever. Add
 ///   one with [`Evolver::max_generations`], [`Evolver::stop_on_solution`],
 ///   [`Evolver::stop_when`] or the objective-kind shorthands
@@ -882,7 +884,7 @@ impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O> {
             mutation: None,
             crossover_rate: 1.0,
             mutation_rate: 1.0,
-            elitism: 0,
+            elitism: 1,
             pareto_elitism: true,
             conditions: Vec::new(),
             solution_when: None,
@@ -898,8 +900,8 @@ impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O> {
 }
 
 impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
-    /// Set the selection operator (default: [`Random`] for scalar
-    /// objectives; [`ParetoTournament`](crate::multiobjective::ParetoTournament)
+    /// Set the selection operator (default: [`Tournament`] of size 2 for
+    /// scalar objectives; [`ParetoTournament`](crate::multiobjective::ParetoTournament)
     /// of size 2 for vector objectives).
     #[must_use]
     pub fn select<S>(mut self, selector: S) -> Self
@@ -1150,7 +1152,7 @@ where
 
 impl<G: Genome, F, R: Rng> Evolver<G, F, R, f64> {
     /// Number of top individuals carried over unchanged into the next
-    /// generation (default `0`). Clamped to the population size.
+    /// generation (default `1`). Clamped to the population size.
     ///
     /// Scalar-only: vector-objective survival is front-based instead (see
     /// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver)).
@@ -1530,6 +1532,47 @@ mod tests {
     }
 
     #[test]
+    fn default_selection_is_fitness_aware() {
+        // The scalar default must apply selection pressure: a tournament
+        // of 2 over a two-individual population sees both individuals on
+        // every draw, so the fitter one always wins.
+        let pop = Population::new(vec![
+            Individual::new(Bits::from_bools(&[false; 4]), 1.0),
+            Individual::new(Bits::from_bools(&[true; 4]), 9.0),
+        ]);
+        let selector: Box<dyn Selector<Bits, StdRng>> = Objective::default_selector();
+        let mut rng = StdRng::seed_from_u64(21);
+        for _ in 0..20 {
+            assert_eq!(*selector.select(&pop, &mut rng).objective(), 9.0);
+        }
+    }
+
+    #[test]
+    fn defaults_search_without_explicit_configuration() {
+        // Regression: the bare builder (no explicit selection or elitism)
+        // must still apply fitness pressure. The old defaults (uniform
+        // selection, no elitism, every offspring surviving) culled nobody
+        // by fitness, so runs never improved over the seed population.
+        for seed in 0..3 {
+            let result = Evolver::random(
+                32,
+                |rng| Bits::random(20, rng),
+                onemax as fn(&Bits) -> f64,
+                StdRng::seed_from_u64(seed),
+            )
+            .cross(SinglePoint)
+            .mutate(BitFlip)
+            .max_generations(150)
+            .run();
+            assert!(
+                *result.best().objective() >= 16.0,
+                "seed {seed}: a default-configured GA must improve 20-bit OneMax, got {}",
+                *result.best().objective()
+            );
+        }
+    }
+
+    #[test]
     fn population_mut_leaves_yielded_generations_unchanged() {
         // Generations share the engine's population until they are the
         // only handle to it, so `population_mut` must copy on write:
@@ -1693,17 +1736,18 @@ mod tests {
 
     #[test]
     fn max_evaluations_stops_the_run() {
-        // Population 8 without elitism or crossover: exactly 8 offspring
-        // are evaluated per generation, so a budget of 20 fires during
-        // generation 3 (24 >= 20).
+        // Population 8 with the default elitism and no crossover: the
+        // elite survives untouched and exactly 7 offspring are evaluated
+        // per generation, so a budget of 20 fires during generation 3
+        // (21 >= 20).
         let rng = StdRng::seed_from_u64(21);
         let result = Evolver::random(8, |rng| Bits::random(6, rng), onemax, rng)
             .mutate(BitFlip)
             .stop_on_evaluations(20)
             .run();
         assert_eq!(result.generations_run(), 4, "generations 0..=3");
-        assert_eq!(result.evaluations(), 24);
-        assert_eq!(result.generation().evaluations(), 24);
+        assert_eq!(result.evaluations(), 21);
+        assert_eq!(result.generation().evaluations(), 21);
     }
 
     #[test]

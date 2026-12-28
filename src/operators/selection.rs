@@ -16,7 +16,7 @@
 //!
 //! # Semantics
 //!
-//! - [`Random`]: uniform pick (the evolver's default).
+//! - [`Random`]: uniform pick.
 //! - [`Tournament`]: `k` random contenders, fittest wins.
 //! - [`Roulette`]: fitness-proportionate, automatically shifted to be
 //!   positive.
@@ -53,7 +53,7 @@ pub trait Selector<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
     fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O>;
 }
 
-/// Uniform random selection: the evolver's default.
+/// Uniform random selection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Random;
 

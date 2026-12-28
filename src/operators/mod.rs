@@ -10,9 +10,9 @@
 //!
 //! ## Selection
 //!
-//! - [`Random`]: uniform random pick; the evolver's default.
+//! - [`Random`]: uniform random pick.
 //! - [`Tournament`]: `size` random contenders, the fittest wins, sampled
-//!   without replacement.
+//!   without replacement; the evolver's default (size 2).
 //! - [`Roulette`]: fitness-proportionate wheel; weights are shifted
 //!   positive automatically.
 //! - [`Truncation`]: uniform pick among the `k` fittest individuals.

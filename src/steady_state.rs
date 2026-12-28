@@ -42,7 +42,7 @@ use crate::evolve::{
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operators::{Crossover, Mutator, Random, Selector};
+use crate::operators::{Crossover, Mutator, Selector, Tournament};
 use crate::sampling::sample_indices;
 
 /// Which members of the population a steady-state step replaces with its
@@ -142,7 +142,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
             population: std::sync::Arc::new(population),
             fitness,
             rng,
-            selector: Box::new(Random),
+            selector: Box::new(Tournament::new(2)),
             crossover: None,
             mutation: None,
             crossover_rate: 1.0,
@@ -161,7 +161,8 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
         }
     }
 
-    /// Set the parent-selection operator (default: [`Random`]).
+    /// Set the parent-selection operator (default: [`Tournament`] of size
+    /// 2, mirroring [`Evolver`](crate::Evolver)).
     ///
     /// Each step draws both parents through this operator with
     /// independent draws, exactly as the generational
@@ -633,7 +634,7 @@ mod tests {
     use super::*;
     use crate::encoding::Bits;
     use crate::genome::Seq;
-    use crate::operators::{BitFlip, SinglePoint, Tournament};
+    use crate::operators::{BitFlip, Random, SinglePoint, Tournament};
 
     fn onemax(g: &Bits) -> f64 {
         g.count_ones() as f64

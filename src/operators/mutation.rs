@@ -548,6 +548,9 @@ mod tests {
         // population (the evolver never repairs it), so the contract is
         // checked from generation 1 onward: every bred individual, and
         // therefore every evaluated genome, is finite and in bounds.
+        // Elitism is off so generations 1 onward consist entirely of
+        // bred genomes: the default elite would otherwise carry one
+        // untouched seed individual into every later generation.
         let pop = Population::new(
             (0..12)
                 .map(|_| Individual::new(Floats::new(vec![-9.0, -3.0, 12.0]), 0.0))
@@ -561,6 +564,7 @@ mod tests {
         .select(Tournament::new(2))
         .cross(Uniform)
         .mutate(Polynomial::new(0.0, 1.0, 20.0))
+        .elitism(0)
         .max_generations(60);
 
         for generation in evolver.skip(1) {

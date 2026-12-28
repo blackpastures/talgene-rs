@@ -1231,10 +1231,10 @@ mod tests {
 
     #[test]
     fn islands_sum_evaluations_across_islands() {
-        // 2 islands × population 4 with no elitism or operators breeds
-        // 4 offspring per island per generation. max_generations(3)
-        // yields generations 0..=2, of which only 1 and 2 breed:
-        // 2 islands × 2 generations × 4 = 16.
+        // 2 islands × population 4 with elitism off and no operators
+        // breeds 4 offspring per island per generation.
+        // max_generations(3) yields generations 0..=2, of which only
+        // 1 and 2 breed: 2 islands × 2 generations × 4 = 16.
         let result = Islands::new(
             2,
             4,
@@ -1242,6 +1242,7 @@ mod tests {
             onemax,
             StdRng::seed_from_u64(12),
         )
+        .configure(|ev| ev.elitism(0))
         .max_generations(3)
         .run();
         assert_eq!(result.generations_run(), 3);

@@ -45,6 +45,8 @@
 //!   polynomial, random redraw).
 //! - [`Evolver`]: a fluent builder and an [`Iterator`] of
 //!   [`Generation`]s, with composable termination [`StopCondition`]s.
+//!   Out of the box it selects parents by tournament (size 2) and keeps
+//!   one elite, so even a bare builder applies fitness pressure.
 //! - [`SteadyStateEvolver`]: the steady-state engine, breeding one small
 //!   family per step and replacing only the worst members of the
 //!   population instead of whole generations.
