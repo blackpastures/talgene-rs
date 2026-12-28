@@ -46,6 +46,19 @@
 //!
 //! With the `rayon` feature enabled, islands are stepped in parallel (the
 //! fitness function must then be `Send + Sync` and the RNG `Send`).
+//!
+//! # Scalar objectives only
+//!
+//! Migration moves single individuals: the donor's fittest one in, a
+//! random or worst member out. Ranking by one objective value is what
+//! makes "best" and "worst" meaningful, and vector objectives have no
+//! total order to rank by. A sound multi-objective migration (which
+//! donor front members to move, where they land in the receiver) has no
+//! settled design yet, so the island model does not pretend to have
+//! one: run vector objectives through
+//! [`MultiObjectiveEvolver`](crate::MultiObjectiveEvolver) on a single
+//! population, or fold them into one scalar with
+//! [`scalarize`](crate::scalarize).
 
 use std::fmt;
 use std::sync::Arc;
@@ -467,6 +480,12 @@ impl<G: Genome, R: Rng> Migrator<G, R> for MetaMigration<G, R> {
 /// individuals each, bred in lockstep and optionally connected by a
 /// [`Migrator`].
 ///
+/// The island model supports scalar (`f64`) objectives only: migration
+/// moves single individuals ranked by one objective value, which vector
+/// objectives do not provide. For vector objectives use
+/// [`MultiObjectiveEvolver`](crate::MultiObjectiveEvolver) on a single
+/// population.
+///
 /// Each island gets its own RNG stream (derived from `rng` via
 /// [`SeedableRng`]), its own copy of the fitness function (which must be
 /// [`Clone`], as every closure capturing cloneable data is), and its own
@@ -555,6 +574,41 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
     ///             .elitism(1)
     ///     });
     /// assert_eq!(islands.evolvers()[0].population().len(), 16);
+    /// ```
+    ///
+    /// State shared across islands (a counter, say) must live behind an
+    /// [`Arc`] that is cloned into each call: a plain
+    /// captured value can only be moved into one island's evolver,
+    /// because the closure runs once per island.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use std::sync::atomic::{AtomicUsize, Ordering};
+    ///
+    /// use talgene::prelude::*;
+    ///
+    /// let fitness = |g: &Bits| g.count_ones() as f64;
+    /// // One counter shared by both islands' repair hooks.
+    /// let repairs = Arc::new(AtomicUsize::new(0));
+    /// let _result = Islands::new(
+    ///     2,
+    ///     8,
+    ///     |rng| Bits::random(6, rng),
+    ///     fitness,
+    ///     StdRng::seed_from_u64(3),
+    /// )
+    /// .configure(|ev| {
+    ///     let repairs = Arc::clone(&repairs);
+    ///     ev.repair(move |g: &mut Bits| {
+    ///         repairs.fetch_add(1, Ordering::Relaxed);
+    ///         g.set(0, true);
+    ///     })
+    /// })
+    /// .max_generations(1)
+    /// .run();
+    /// // Generation 0 is not bred, so the hook ran exactly on the seed
+    /// // population: 2 islands times 8 seeds.
+    /// assert_eq!(repairs.load(Ordering::Relaxed), 16);
     /// ```
     #[must_use]
     pub fn configure(mut self, f: impl FnMut(Evolver<G, F, R>) -> Evolver<G, F, R>) -> Self {
