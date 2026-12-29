@@ -19,7 +19,7 @@
 //! let mut evolver = Evolver::random(64, |rng| Bits::random(24, rng), fitness, rng)
 //!     .cross(SinglePoint)
 //!     .mutate(BitFlip)
-//!     .elitism(2)
+//!     .survive(FitnessSurvival::new(2))
 //!     .max_generations(50);
 //!
 //! for generation in &mut evolver {
@@ -843,8 +843,8 @@ where
 /// shared [`EngineCore`] and is objective-kind agnostic, so it is written
 /// once here and expanded into both engines instead of being duplicated.
 /// The engine-specific parts (the constructors' defaults, the objective
-/// type of [`stop_when`](Self::stop_when), the run summaries and the
-/// elitism shorthands) are implemented per engine.
+/// type of [`stop_when`](Self::stop_when) and the run summaries) are
+/// implemented per engine.
 macro_rules! engine_api {
     ($engine:ident, $objective:ty) => {
         impl<G: Genome, F, R: Rng> $engine<G, F, R> {
@@ -1088,7 +1088,7 @@ macro_rules! engine_api {
 ///
 /// Build with [`Evolver::new`] or [`Evolver::random`], configure with the
 /// consuming builder methods ([`Evolver::cross`], [`Evolver::mutate`],
-/// [`Evolver::elitism`], …), then either iterate generations or call
+/// [`Evolver::survive`], …), then either iterate generations or call
 /// [`Evolver::run`].
 ///
 /// # Defaults
@@ -1173,15 +1173,6 @@ impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
         C: StopCondition<G> + Send + Sync + 'static,
     {
         self.conditions.push(Box::new(condition));
-        self
-    }
-
-    /// Number of top individuals carried over unchanged into the next
-    /// generation (default `1`). Clamped to the population size. Shorthand
-    /// for `.survive(FitnessSurvival::new(n))`.
-    #[must_use]
-    pub fn elitism(mut self, n: usize) -> Self {
-        self.core.survival = Box::new(FitnessSurvival::new(n));
         self
     }
 
@@ -1409,8 +1400,7 @@ where
 ///
 /// - Selection: [`ParetoTournament`] of size 2.
 /// - Survival: [`ParetoSurvival`] preserving the Pareto front of parents
-///   and offspring (`front_elitism` on, see
-///   [`pareto_elitism`](Self::pareto_elitism)).
+///   and offspring (`front_elitism` on).
 /// - No crossover / no mutation until configured. Without a mutation
 ///   operator, no new genetic material ever enters the population:
 ///   offspring only clone or recombine existing genomes, so configure
@@ -1484,19 +1474,6 @@ impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R> {
         C: ParetoStopCondition<G> + Send + Sync + 'static,
     {
         self.conditions.push(Box::new(condition));
-        self
-    }
-
-    /// Whether the next generation preserves the Pareto front of parents and
-    /// offspring (default `true`). Shorthand for
-    /// `.survive(ParetoSurvival::new(enabled))`.
-    ///
-    /// When `false`, the bred offspring simply replace the population.
-    /// Turning elitism off removes the guarantee that no front
-    /// individual is lost.
-    #[must_use]
-    pub fn pareto_elitism(mut self, enabled: bool) -> Self {
-        self.core.survival = Box::new(ParetoSurvival::new(enabled));
         self
     }
 }
@@ -1710,7 +1687,7 @@ mod tests {
         )
         .cross(SinglePoint)
         .mutate(BitFlip)
-        .elitism(1)
+        .survive(FitnessSurvival::new(1))
         .max_generations(max)
     }
 
@@ -1989,7 +1966,7 @@ mod tests {
         let mut ev = Evolver::random(16, |rng| Bits::random(10, rng), onemax, rng)
             .select(Tournament::new(16))
             .mutate(BitFlip)
-            .elitism(1)
+            .survive(FitnessSurvival::new(1))
             .max_generations(20);
         let mut prev = f64::NEG_INFINITY;
         for generation in &mut ev {
@@ -2104,7 +2081,7 @@ mod tests {
         let mut ev = Evolver::random(32, |rng| Bits::random(20, rng), fitness, rng)
             .cross(SinglePoint)
             .mutate(BitFlip)
-            .elitism(1)
+            .survive(FitnessSurvival::new(1))
             .max_generations(10);
         // Exercises the rayon-gated Iterator impl (F: Sync).
         let count = ev.by_ref().count();

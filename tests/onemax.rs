@@ -19,7 +19,7 @@ fn onemax_converges_to_the_optimum() {
     .select(Tournament::new(3))
     .cross(SinglePoint)
     .mutate(BitFlip)
-    .elitism(2)
+    .survive(FitnessSurvival::new(2))
     .max_generations(300)
     .run();
 
@@ -60,7 +60,7 @@ fn elitism_keeps_the_best_ever_visible() {
     .select(Tournament::new(4))
     .cross(SinglePoint)
     .mutate(BitFlip)
-    .elitism(2)
+    .survive(FitnessSurvival::new(2))
     .max_generations(60);
 
     let mut best_ever = f64::NEG_INFINITY;
@@ -87,7 +87,7 @@ fn minimize_adapter_solves_the_sphere_function() {
     )
     .cross(Uniform)
     .mutate(Gaussian::new(0.25))
-    .elitism(2)
+    .survive(FitnessSurvival::new(2))
     .max_generations(500)
     .run();
 

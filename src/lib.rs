@@ -22,7 +22,7 @@
 //!     .select(Tournament::new(3))
 //!     .cross(SinglePoint)
 //!     .mutate(BitFlip)
-//!     .elitism(2)
+//!     .survive(FitnessSurvival::new(2))
 //!     .max_generations(300)
 //!     .run();
 //!
@@ -170,7 +170,7 @@ pub use crate::steady_state::SteadyStateEvolver;
 /// let result = Evolver::random(32, |rng| Floats::random_range(-1.0, 1.0, 4, rng), fitness, rng)
 ///     .cross(Uniform)
 ///     .mutate(Gaussian::new(0.1))
-///     .elitism(1)
+///     .survive(FitnessSurvival::new(1))
 ///     .max_generations(100)
 ///     .run();
 ///

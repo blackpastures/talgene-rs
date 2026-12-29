@@ -354,7 +354,7 @@ mod tests {
     use crate::encoding::{Bits, Floats, Permutation};
     use crate::evolve::Evolver;
     use crate::individual::{Individual, Population};
-    use crate::operators::{Tournament, Uniform};
+    use crate::operators::{FitnessSurvival, Tournament, Uniform};
 
     #[test]
     fn bit_flip_changes_exactly_one_bit() {
@@ -548,9 +548,10 @@ mod tests {
         // population (the evolver never repairs it), so the contract is
         // checked from generation 1 onward: every bred individual, and
         // therefore every evaluated genome, is finite and in bounds.
-        // Elitism is off so generations 1 onward consist entirely of
-        // bred genomes: the default elite would otherwise carry one
-        // untouched seed individual into every later generation.
+        // Survival carries no elite, so generations 1 onward consist
+        // entirely of bred genomes: the default elite would otherwise
+        // carry one untouched seed individual into every later
+        // generation.
         let pop = Population::new(
             (0..12)
                 .map(|_| Individual::new(Floats::new(vec![-9.0, -3.0, 12.0]), 0.0))
@@ -564,7 +565,7 @@ mod tests {
         .select(Tournament::new(2))
         .cross(Uniform)
         .mutate(Polynomial::new(0.0, 1.0, 20.0))
-        .elitism(0)
+        .survive(FitnessSurvival::new(0))
         .max_generations(60);
 
         for generation in evolver.skip(1) {

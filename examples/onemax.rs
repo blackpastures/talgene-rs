@@ -21,7 +21,7 @@ fn main() {
     .select(Tournament::new(3))
     .cross(SinglePoint)
     .mutate(BitFlip)
-    .elitism(2)
+    .survive(FitnessSurvival::new(2))
     .max_generations(300)
     .run();
 

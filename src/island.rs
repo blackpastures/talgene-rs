@@ -19,7 +19,7 @@
 //!         ev.select(Tournament::new(3))
 //!             .cross(SinglePoint)
 //!             .mutate(BitFlip)
-//!             .elitism(1)
+//!             .survive(FitnessSurvival::new(1))
 //!     })
 //!     .migration(Clockwise::new(0.9))
 //!     .max_generations(150)
@@ -571,7 +571,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
     ///         ev.select(Tournament::new(3))
     ///             .cross(SinglePoint)
     ///             .mutate(BitFlip)
-    ///             .elitism(1)
+    ///             .survive(FitnessSurvival::new(1))
     ///     });
     /// assert_eq!(islands.evolvers()[0].population().len(), 16);
     /// ```
@@ -914,7 +914,7 @@ mod tests {
 
     use super::*;
     use crate::encoding::Bits;
-    use crate::operators::{BitFlip, SinglePoint, Tournament};
+    use crate::operators::{BitFlip, FitnessSurvival, SinglePoint, Tournament};
 
     fn onemax(g: &Bits) -> f64 {
         g.count_ones() as f64
@@ -1244,7 +1244,7 @@ mod tests {
             ev.select(Tournament::new(3))
                 .cross(SinglePoint)
                 .mutate(BitFlip)
-                .elitism(1)
+                .survive(FitnessSurvival::new(1))
         })
         .max_generations(5);
 
@@ -1270,7 +1270,7 @@ mod tests {
             ev.select(Tournament::new(3))
                 .cross(SinglePoint)
                 .mutate(BitFlip)
-                .elitism(1)
+                .survive(FitnessSurvival::new(1))
         })
         .migration(Clockwise::new(0.9))
         .migration_period(5)
@@ -1298,7 +1298,7 @@ mod tests {
             onemax,
             StdRng::seed_from_u64(12),
         )
-        .configure(|ev| ev.elitism(0))
+        .configure(|ev| ev.survive(FitnessSurvival::new(0)))
         .max_generations(3)
         .run();
         assert_eq!(result.generations_run(), 3);
@@ -1367,7 +1367,7 @@ mod tests {
             ev.select(Tournament::new(3))
                 .cross(SinglePoint)
                 .mutate(BitFlip)
-                .elitism(2)
+                .survive(FitnessSurvival::new(2))
         })
         .stop_on_fitness(8.0)
         .max_generations(1000);
@@ -1390,7 +1390,7 @@ mod tests {
             ev.select(Tournament::new(3))
                 .cross(SinglePoint)
                 .mutate(BitFlip)
-                .elitism(2)
+                .survive(FitnessSurvival::new(2))
         })
         .solution_when(|g: &Bits| g.count_ones() == 8)
         .stop_on_solution()

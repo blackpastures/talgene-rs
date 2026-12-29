@@ -25,7 +25,7 @@ let result = Evolver::random(64, |rng| Bits::random(24, rng), fitness, StdRng::s
     .select(Tournament::new(3))
     .cross(SinglePoint)
     .mutate(BitFlip)
-    .elitism(2)
+    .survive(FitnessSurvival::new(2))
     .max_generations(300)
     .run();
 
@@ -141,7 +141,7 @@ let fitness = minimize(cost); // now maximizes -cost
 let result = Evolver::random(32, |rng| Floats::random_range(-1.0, 1.0, 4, rng), fitness, StdRng::seed_from_u64(7))
     .cross(Uniform)
     .mutate(Gaussian::new(0.1))
-    .elitism(1)
+    .survive(FitnessSurvival::new(1))
     .max_generations(100)
     .run();
 
@@ -200,7 +200,7 @@ top of this page shows the common shape:
 ```text
 Evolver::random(size, init, fitness, rng)   // builder …
     .select(..) .cross(..) .mutate(..)      // operators (all optional)
-    .elitism(k) .crossover_rate(p) .mutation_rate(p)
+    .survive(FitnessSurvival::new(k)) .crossover_rate(p) .mutation_rate(p)
     .max_generations(n) / .stop_on_fitness(t) / .stop_on_stagnation(k)
     .run()                                  // -> RunResult
 ```

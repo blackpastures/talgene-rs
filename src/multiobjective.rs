@@ -62,9 +62,10 @@
 //!   among the individuals on the current front, and [`ParetoTournament`]
 //!   runs dominance tournaments.
 //! - Pareto-front elitism by default. The Pareto front of parents and
-//!   offspring is preserved every generation (`pareto_elitism(true)`, the
-//!   default); `pareto_elitism(false)` lets the bred offspring simply
-//!   replace the population.
+//!   offspring is preserved every generation ([`ParetoSurvival`] with
+//!   `front_elitism` on, the default);
+//!   `.survive(ParetoSurvival::new(false))` lets the bred offspring
+//!   simply replace the population.
 //! - Exact dominance. Dominance is compared exactly, with no
 //!   tolerance: duplicate objective vectors never dominate each other, so
 //!   all copies stay on the front.
@@ -754,7 +755,7 @@ mod tests {
             two_objectives,
             StdRng::seed_from_u64(6),
         )
-        .pareto_elitism(false)
+        .survive(ParetoSurvival::new(false))
         .mutate(BitFlip)
         .max_generations(4);
         for generation in &mut evolver {

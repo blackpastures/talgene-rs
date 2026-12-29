@@ -32,7 +32,7 @@ fn bench_onemax(c: &mut Criterion, name: &str, bits: usize, population: usize, g
             .select(Tournament::new(3))
             .cross(SinglePoint)
             .mutate(BitFlip)
-            .elitism(2)
+            .survive(FitnessSurvival::new(2))
             .max_generations(generations)
             .run();
             black_box(*result.best().objective())
@@ -58,7 +58,7 @@ where
             .select(selector)
             .cross(SinglePoint)
             .mutate(BitFlip)
-            .elitism(2)
+            .survive(FitnessSurvival::new(2))
             .max_generations(100)
             .run();
             black_box(*result.best().objective())
@@ -83,7 +83,7 @@ fn bench_islands(c: &mut Criterion) {
                 ev.select(Tournament::new(3))
                     .cross(SinglePoint)
                     .mutate(BitFlip)
-                    .elitism(1)
+                    .survive(FitnessSurvival::new(1))
             })
             .migration(Clockwise::new(0.95))
             .migration_period(5)
