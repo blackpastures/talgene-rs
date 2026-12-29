@@ -36,17 +36,19 @@
 //! - [`Individual`] / [`Population`]: a genome paired with its cached
 //!   fitness. Fitness is computed once and never re-evaluated by selection
 //!   or comparisons.
-//! - [Operators](operators): [`Selector`], [`Crossover`] and [`Mutator`]
-//!   are small, object-safe traits; the built-in implementations cover
-//!   selection (tournament, roulette, rank, exponential-rank,
-//!   neighborhood, …), recombination (single/multi point, uniform,
-//!   half-uniform, cycle, prefix-order, order-based, arithmetic, blend,
-//!   SBX) and mutation (bit-flip, swap, shuffle, inversion, Gaussian,
-//!   polynomial, random redraw).
+//! - [Operators](operators): [`Selector`], [`Crossover`], [`Mutator`] and
+//!   [`Survival`] are small, object-safe traits; the built-in
+//!   implementations cover selection (tournament, roulette, rank,
+//!   exponential-rank, neighborhood, …), recombination (single/multi
+//!   point, uniform, half-uniform, cycle, prefix-order, order-based,
+//!   arithmetic, blend, SBX), mutation (bit-flip, swap, shuffle,
+//!   inversion, Gaussian, polynomial, random redraw) and survival (elite
+//!   carry-over).
 //! - [`Evolver`]: a fluent builder and an [`Iterator`] of
 //!   [`Generation`]s, with composable termination [`StopCondition`]s.
 //!   Out of the box it selects parents by tournament (size 2) and keeps
-//!   one elite, so even a bare builder applies fitness pressure.
+//!   one elite via [`FitnessSurvival`], so even a bare builder applies
+//!   fitness pressure.
 //! - [`SteadyStateEvolver`]: the steady-state engine, breeding one small
 //!   family per step and replacing only the worst members of the
 //!   population instead of whole generations.
@@ -68,8 +70,10 @@
 //!   objectives genuinely conflict, carry a vector objective
 //!   (`Individual<G, Vec<f64>>`) and let [`MultiObjectiveEvolver`] preserve the
 //!   Pareto front instead of scalarizing, with [`ParetoTournament`] and
-//!   [`FrontSelector`] selectors plus [`dominates`](multiobjective::dominates) /
-//!   [`pareto_front`](multiobjective::pareto_front) utilities.
+//!   [`FrontSelector`] selectors, [`ParetoSurvival`] front preservation and
+//!   [`dominates`](multiobjective::dominates) /
+//!   [`pareto_front`](multiobjective::pareto_front) utilities. Iterations
+//!   yield [`ParetoGeneration`]s and `run` returns a [`ParetoRunResult`].
 //!
 //! ## Encodings
 //!

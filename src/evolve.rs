@@ -1,6 +1,8 @@
-//! The evolution engine: [`Generation`] snapshots, composable termination
-//! [`StopCondition`]s, and the [`Evolver`] builder/iterator, plus the
-//! [`MultiObjectiveEvolver`] engine for vector objectives.
+//! The evolution engine: [`Generation`] and [`ParetoGeneration`]
+//! snapshots, composable termination conditions ([`StopCondition`],
+//! [`ParetoStopCondition`]), and the [`Evolver`] and
+//! [`MultiObjectiveEvolver`] builder/iterators for scalar and vector
+//! objectives.
 //!
 //! # The evolver as an iterator
 //!
@@ -28,6 +30,28 @@
 //! ```
 //!
 //! Or run to completion in one call with [`Evolver::run`].
+//!
+//! # Design notes
+//!
+//! Scalar and multi-objective search live in two engines, [`Evolver`] and
+//! [`MultiObjectiveEvolver`], because the two objective kinds summarize a
+//! run differently: scalar search tracks a best-ever individual and a
+//! stagnation counter, vector search tracks a Pareto front and has no
+//! total order to rank by. The engines share the breeding mechanics in a
+//! private core (selection, crossover, mutation, survival, evaluation
+//! counting and the repair hook) and a shared builder surface, so both
+//! accept the same operators and the same rates.
+//!
+//! The split extends to the types a run produces. Scalar iterations yield
+//! [`Generation`]s and [`Evolver::run`] a [`RunResult`] owning the best
+//! individual; multi-objective iterations yield [`ParetoGeneration`]s
+//! carrying the front, and [`MultiObjectiveEvolver::run`] a
+//! [`ParetoRunResult`] owning the final front. Termination follows the
+//! same pattern: [`StopCondition`] and [`ParetoStopCondition`] are
+//! separate traits, and the kind-agnostic conditions ([`MaxGenerations`],
+//! [`MaxEvaluations`], [`SolutionFound`], [`StopWhen`]) implement both,
+//! so a budget or a `solution_when` predicate works on either engine
+//! unchanged.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
