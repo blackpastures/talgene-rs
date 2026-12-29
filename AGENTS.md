@@ -58,9 +58,9 @@ cargo run --example onemax        # CI example smoke test
   `survival.rs`; `meta.rs` holds the meta-operators
   (`MetaSelector`/`MetaCrossover`/`MetaMutation`); shared helpers live
   in `mod.rs`.
-- `src/evolve/`: `generation.rs` (generation snapshots), `result.rs`
-  (run outcomes), `stop.rs` (termination conditions); `mod.rs`
-  re-exports them and holds the `Evolver` engines.
+- `src/evolve/`: `engine.rs` (the `Evolver` engines and the shared
+  core), `generation.rs` (snapshots), `result.rs` (run outcomes),
+  `stop.rs` (termination conditions); `mod.rs` is the facade.
 - `src/island/`: `engine.rs` (the `Islands` engine) and `migration.rs`
   (`Migrator`, the topologies, `MetaMigration`).
 - `src/steady_state.rs`, `src/multiobjective.rs`,
