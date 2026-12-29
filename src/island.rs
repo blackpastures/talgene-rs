@@ -19,7 +19,7 @@
 //!         ev.select(Tournament::new(3))
 //!             .cross(SinglePoint)
 //!             .mutate(BitFlip)
-//!             .elitism(1)
+//!             .survive(FitnessSurvival::new(1))
 //!     })
 //!     .migration(Clockwise::new(0.9))
 //!     .max_generations(150)
@@ -502,7 +502,7 @@ pub struct Islands<G: Genome, F, R: Rng + SeedableRng> {
     migration_period: usize,
     /// Master RNG, kept for migration draws (the islands have their own).
     rng: R,
-    conditions: Vec<Box<dyn StopCondition<G, f64> + Send + Sync>>,
+    conditions: Vec<Box<dyn StopCondition<G> + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     best_ever: Option<Individual<G>>,
@@ -571,7 +571,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
     ///         ev.select(Tournament::new(3))
     ///             .cross(SinglePoint)
     ///             .mutate(BitFlip)
-    ///             .elitism(1)
+    ///             .survive(FitnessSurvival::new(1))
     ///     });
     /// assert_eq!(islands.evolvers()[0].population().len(), 16);
     /// ```
@@ -647,7 +647,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
     #[must_use]
     pub fn stop_when<C>(mut self, condition: C) -> Self
     where
-        C: StopCondition<G, f64> + Send + Sync + 'static,
+        C: StopCondition<G> + Send + Sync + 'static,
     {
         self.conditions.push(Box::new(condition));
         self
@@ -818,13 +818,7 @@ where
             .best_ever
             .expect("best_ever set with the first generation");
         let evaluations: usize = self.evolvers.iter().map(Evolver::evaluations).sum();
-        RunResult::new(
-            generation,
-            Some(best),
-            self.index,
-            evaluations,
-            started.elapsed(),
-        )
+        RunResult::new(generation, best, self.index, evaluations, started.elapsed())
     }
 }
 
@@ -889,13 +883,7 @@ where
             .best_ever
             .expect("best_ever set with the first generation");
         let evaluations: usize = self.evolvers.iter().map(Evolver::evaluations).sum();
-        RunResult::new(
-            generation,
-            Some(best),
-            self.index,
-            evaluations,
-            started.elapsed(),
-        )
+        RunResult::new(generation, best, self.index, evaluations, started.elapsed())
     }
 }
 
@@ -926,7 +914,7 @@ mod tests {
 
     use super::*;
     use crate::encoding::Bits;
-    use crate::operators::{BitFlip, SinglePoint, Tournament};
+    use crate::operators::{BitFlip, FitnessSurvival, SinglePoint, Tournament};
 
     fn onemax(g: &Bits) -> f64 {
         g.count_ones() as f64
@@ -1256,7 +1244,7 @@ mod tests {
             ev.select(Tournament::new(3))
                 .cross(SinglePoint)
                 .mutate(BitFlip)
-                .elitism(1)
+                .survive(FitnessSurvival::new(1))
         })
         .max_generations(5);
 
@@ -1282,7 +1270,7 @@ mod tests {
             ev.select(Tournament::new(3))
                 .cross(SinglePoint)
                 .mutate(BitFlip)
-                .elitism(1)
+                .survive(FitnessSurvival::new(1))
         })
         .migration(Clockwise::new(0.9))
         .migration_period(5)
@@ -1310,7 +1298,7 @@ mod tests {
             onemax,
             StdRng::seed_from_u64(12),
         )
-        .configure(|ev| ev.elitism(0))
+        .configure(|ev| ev.survive(FitnessSurvival::new(0)))
         .max_generations(3)
         .run();
         assert_eq!(result.generations_run(), 3);
@@ -1379,7 +1367,7 @@ mod tests {
             ev.select(Tournament::new(3))
                 .cross(SinglePoint)
                 .mutate(BitFlip)
-                .elitism(2)
+                .survive(FitnessSurvival::new(2))
         })
         .stop_on_fitness(8.0)
         .max_generations(1000);
@@ -1402,7 +1390,7 @@ mod tests {
             ev.select(Tournament::new(3))
                 .cross(SinglePoint)
                 .mutate(BitFlip)
-                .elitism(2)
+                .survive(FitnessSurvival::new(2))
         })
         .solution_when(|g: &Bits| g.count_ones() == 8)
         .stop_on_solution()

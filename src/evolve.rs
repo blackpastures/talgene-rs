@@ -1,5 +1,8 @@
-//! The evolution engine: [`Generation`] snapshots, composable termination
-//! [`StopCondition`]s, and the [`Evolver`] builder/iterator.
+//! The evolution engine: [`Generation`] and [`ParetoGeneration`]
+//! snapshots, composable termination conditions ([`StopCondition`],
+//! [`ParetoStopCondition`]), and the [`Evolver`] and
+//! [`MultiObjectiveEvolver`] builder/iterators for scalar and vector
+//! objectives.
 //!
 //! # The evolver as an iterator
 //!
@@ -18,7 +21,7 @@
 //! let mut evolver = Evolver::random(64, |rng| Bits::random(24, rng), fitness, rng)
 //!     .cross(SinglePoint)
 //!     .mutate(BitFlip)
-//!     .elitism(2)
+//!     .survive(FitnessSurvival::new(2))
 //!     .max_generations(50);
 //!
 //! for generation in &mut evolver {
@@ -27,6 +30,28 @@
 //! ```
 //!
 //! Or run to completion in one call with [`Evolver::run`].
+//!
+//! # Design notes
+//!
+//! Scalar and multi-objective search live in two engines, [`Evolver`] and
+//! [`MultiObjectiveEvolver`], because the two objective kinds summarize a
+//! run differently: scalar search tracks a best-ever individual and a
+//! stagnation counter, vector search tracks a Pareto front and has no
+//! total order to rank by. The engines share the breeding mechanics in a
+//! private core (selection, crossover, mutation, survival, evaluation
+//! counting and the repair hook) and a shared builder surface, so both
+//! accept the same operators and the same rates.
+//!
+//! The split extends to the types a run produces. Scalar iterations yield
+//! [`Generation`]s and [`Evolver::run`] a [`RunResult`] owning the best
+//! individual; multi-objective iterations yield [`ParetoGeneration`]s
+//! carrying the front, and [`MultiObjectiveEvolver::run`] a
+//! [`ParetoRunResult`] owning the final front. Termination follows the
+//! same pattern: [`StopCondition`] and [`ParetoStopCondition`] are
+//! separate traits, and the kind-agnostic conditions ([`MaxGenerations`],
+//! [`MaxEvaluations`], [`SolutionFound`], [`StopWhen`]) implement both,
+//! so a budget or a `solution_when` predicate works on either engine
+//! unchanged.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -35,47 +60,37 @@ use rand::Rng;
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operators::{Crossover, Mutator, Selector, Tournament};
-use crate::sampling::sample_indices;
+use crate::multiobjective::{ParetoSurvival, ParetoTournament, pareto_front_of};
+use crate::operators::{Crossover, FitnessSurvival, Mutator, Selector, Survival, Tournament};
 
-/// A snapshot of one generation of the evolution.
+/// A snapshot of one generation of scalar evolution.
 ///
 /// Yielded by the [`Evolver`] iterator. Carries the full population plus
-/// run-level context: the number of fitness evaluations spent so far and
-/// whether any individual satisfied the
-/// [`solution_when`](Evolver::solution_when) predicate.
-///
-/// The objective type `O` defaults to `f64` (the scalar case). Objective-
-/// specific summaries live in dedicated impl blocks:
-///
-/// - `O = f64`: [`best_ever`](Self::best_ever),
-///   [`stagnation`](Self::stagnation), [`best_fitness`](Self::best_fitness)
-///   (total-order concepts).
-/// - `O = Vec<f64>`: [`front`](Self::front),
-///   [`front_individuals`](Self::front_individuals),
-///   [`front_size`](Self::front_size) (dominance concepts).
+/// run-level context: the best individual ever seen, the stagnation
+/// counter, the number of fitness evaluations spent so far and whether
+/// any individual satisfied the
+/// [`solution_when`](Evolver::solution_when) predicate. Multi-objective
+/// search yields [`ParetoGeneration`]s instead.
 #[derive(Clone, Debug)]
-pub struct Generation<G: Genome, O = f64> {
+pub struct Generation<G: Genome> {
     index: usize,
     // Shared with the engine that produced this generation: handing the
     // population over costs a refcount bump instead of a deep clone.
     // `into_population` clones only when the engine still holds its handle.
-    population: Arc<Population<G, O>>,
-    best_ever: Option<Individual<G, O>>,
+    population: Arc<Population<G, f64>>,
+    best_ever: Option<Individual<G, f64>>,
     stagnation: usize,
     evaluations: usize,
     has_solution: bool,
-    front: Vec<usize>,
 }
 
-impl<G: Genome, O> Generation<G, O> {
+impl<G: Genome> Generation<G> {
     /// Crate-internal constructor for engines that track a best-ever
-    /// individual (scalar evolution, island model, steady state). The
-    /// Pareto front is always empty for these engines.
+    /// individual (scalar evolution, island model, steady state).
     pub(crate) fn new(
         index: usize,
-        population: Arc<Population<G, O>>,
-        best_ever: Option<Individual<G, O>>,
+        population: Arc<Population<G, f64>>,
+        best_ever: Option<Individual<G, f64>>,
         stagnation: usize,
         evaluations: usize,
         has_solution: bool,
@@ -87,28 +102,6 @@ impl<G: Genome, O> Generation<G, O> {
             stagnation,
             evaluations,
             has_solution,
-            front: Vec::new(),
-        }
-    }
-
-    /// Crate-internal constructor for front-tracking engines (multi-objective
-    /// evolution): best-ever / stagnation stay unset, the front carries the
-    /// generation's summary.
-    pub(crate) fn with_front(
-        index: usize,
-        population: Arc<Population<G, O>>,
-        front: Vec<usize>,
-        evaluations: usize,
-        has_solution: bool,
-    ) -> Self {
-        Self {
-            index,
-            population,
-            best_ever: None,
-            stagnation: 0,
-            evaluations,
-            has_solution,
-            front,
         }
     }
 
@@ -120,7 +113,7 @@ impl<G: Genome, O> Generation<G, O> {
 
     /// The population of this generation.
     #[must_use]
-    pub fn population(&self) -> &Population<G, O> {
+    pub fn population(&self) -> &Population<G, f64> {
         &self.population
     }
 
@@ -130,10 +123,7 @@ impl<G: Genome, O> Generation<G, O> {
     /// clones otherwise (the engine keeps its own handle while it breeds
     /// the next generation).
     #[must_use]
-    pub fn into_population(self) -> Population<G, O>
-    where
-        O: Clone,
-    {
+    pub fn into_population(self) -> Population<G, f64> {
         Arc::unwrap_or_clone(self.population)
     }
 
@@ -151,9 +141,7 @@ impl<G: Genome, O> Generation<G, O> {
     pub const fn has_solution(&self) -> bool {
         self.has_solution
     }
-}
 
-impl<G: Genome> Generation<G, f64> {
     /// The best individual seen across all generations so far.
     ///
     /// # Panics
@@ -181,7 +169,83 @@ impl<G: Genome> Generation<G, f64> {
     }
 }
 
-impl<G: Genome> Generation<G, Vec<f64>> {
+/// A snapshot of one generation of multi-objective evolution.
+///
+/// Yielded by the [`MultiObjectiveEvolver`] iterator. Carries the full
+/// population plus run-level context: the indices of the individuals on
+/// the Pareto front, the number of fitness evaluations spent so far and
+/// whether any individual satisfied the
+/// [`solution_when`](MultiObjectiveEvolver::solution_when) predicate.
+/// Scalar search yields [`Generation`]s instead.
+#[derive(Clone, Debug)]
+pub struct ParetoGeneration<G: Genome> {
+    index: usize,
+    // Shared with the engine that produced this generation: handing the
+    // population over costs a refcount bump instead of a deep clone.
+    // `into_population` clones only when the engine still holds its handle.
+    population: Arc<Population<G, Vec<f64>>>,
+    evaluations: usize,
+    has_solution: bool,
+    front: Vec<usize>,
+}
+
+impl<G: Genome> ParetoGeneration<G> {
+    /// Crate-internal constructor for front-reporting engines
+    /// (multi-objective evolution).
+    pub(crate) fn new(
+        index: usize,
+        population: Arc<Population<G, Vec<f64>>>,
+        front: Vec<usize>,
+        evaluations: usize,
+        has_solution: bool,
+    ) -> Self {
+        Self {
+            index,
+            population,
+            evaluations,
+            has_solution,
+            front,
+        }
+    }
+
+    /// Zero-based generation index (0 = starting population).
+    #[must_use]
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+
+    /// The population of this generation.
+    #[must_use]
+    pub fn population(&self) -> &Population<G, Vec<f64>> {
+        &self.population
+    }
+
+    /// Consume the generation, returning its population.
+    ///
+    /// Moves the population out when this is the only handle to it, and
+    /// clones otherwise (the engine keeps its own handle while it breeds
+    /// the next generation).
+    #[must_use]
+    pub fn into_population(self) -> Population<G, Vec<f64>> {
+        Arc::unwrap_or_clone(self.population)
+    }
+
+    /// Objective evaluations the engine had spent when this generation was
+    /// produced (offspring only; the initial population is evaluated by
+    /// the caller or by [`MultiObjectiveEvolver::random`] and is not
+    /// counted).
+    #[must_use]
+    pub const fn evaluations(&self) -> usize {
+        self.evaluations
+    }
+
+    /// Whether at least one individual of this generation satisfied the
+    /// [`solution_when`](MultiObjectiveEvolver::solution_when) predicate.
+    #[must_use]
+    pub const fn has_solution(&self) -> bool {
+        self.has_solution
+    }
+
     /// Indices (into [`population`](Self::population)) of the individuals
     /// on the Pareto front, in ascending order.
     #[must_use]
@@ -205,19 +269,33 @@ impl<G: Genome> Generation<G, Vec<f64>> {
     }
 }
 
-/// A termination condition checked after every generation.
+/// A termination condition checked after every scalar generation.
 ///
 /// Composable: the evolver stops as soon as any condition returns `true`.
 /// Implement this trait for custom stopping rules, or use
 /// [`Evolver::stop_when`] with a [`StopWhen`] closure.
 ///
-/// The objective type `O` defaults to `f64` (the scalar case). Conditions
-/// that do not look at the objective ([`MaxGenerations`],
-/// [`MaxEvaluations`], [`SolutionFound`], [`StopWhen`]) work for every `O`;
-/// conditions that do (`FitnessTarget`, `NoImprovement`) are scalar-only.
-pub trait StopCondition<G: Genome, O = f64>: Send + Sync {
+/// The kind-agnostic conditions ([`MaxGenerations`], [`MaxEvaluations`],
+/// [`SolutionFound`], [`StopWhen`]) also implement
+/// [`ParetoStopCondition`] for multi-objective search; conditions built
+/// on the scalar summary ([`FitnessTarget`], [`NoImprovement`]) are
+/// scalar-only.
+pub trait StopCondition<G: Genome>: Send + Sync {
     /// Whether evolution must stop after `generation`.
-    fn stop(&self, generation: &Generation<G, O>) -> bool;
+    fn stop(&self, generation: &Generation<G>) -> bool;
+}
+
+/// A termination condition checked after every multi-objective generation.
+///
+/// The [`ParetoGeneration`] counterpart of [`StopCondition`]: composable
+/// in the same way, checked by [`MultiObjectiveEvolver`]. The
+/// kind-agnostic conditions ([`MaxGenerations`], [`MaxEvaluations`],
+/// [`SolutionFound`], [`StopWhen`]) implement both traits; conditions
+/// built on the scalar summary ([`FitnessTarget`], [`NoImprovement`]) do
+/// not.
+pub trait ParetoStopCondition<G: Genome>: Send + Sync {
+    /// Whether evolution must stop after `generation`.
+    fn stop(&self, generation: &ParetoGeneration<G>) -> bool;
 }
 
 /// Stop after `max` generations (including the starting population).
@@ -245,8 +323,14 @@ impl MaxGenerations {
     }
 }
 
-impl<G: Genome, O> StopCondition<G, O> for MaxGenerations {
-    fn stop(&self, generation: &Generation<G, O>) -> bool {
+impl<G: Genome> StopCondition<G> for MaxGenerations {
+    fn stop(&self, generation: &Generation<G>) -> bool {
+        generation.index() + 1 >= self.max
+    }
+}
+
+impl<G: Genome> ParetoStopCondition<G> for MaxGenerations {
+    fn stop(&self, generation: &ParetoGeneration<G>) -> bool {
         generation.index() + 1 >= self.max
     }
 }
@@ -271,8 +355,8 @@ impl FitnessTarget {
     }
 }
 
-impl<G: Genome> StopCondition<G, f64> for FitnessTarget {
-    fn stop(&self, generation: &Generation<G, f64>) -> bool {
+impl<G: Genome> StopCondition<G> for FitnessTarget {
+    fn stop(&self, generation: &Generation<G>) -> bool {
         generation.best_fitness() >= self.target
     }
 }
@@ -304,8 +388,8 @@ impl NoImprovement {
     }
 }
 
-impl<G: Genome> StopCondition<G, f64> for NoImprovement {
-    fn stop(&self, generation: &Generation<G, f64>) -> bool {
+impl<G: Genome> StopCondition<G> for NoImprovement {
+    fn stop(&self, generation: &Generation<G>) -> bool {
         generation.stagnation() >= self.limit
     }
 }
@@ -336,8 +420,14 @@ impl MaxEvaluations {
     }
 }
 
-impl<G: Genome, O> StopCondition<G, O> for MaxEvaluations {
-    fn stop(&self, generation: &Generation<G, O>) -> bool {
+impl<G: Genome> StopCondition<G> for MaxEvaluations {
+    fn stop(&self, generation: &Generation<G>) -> bool {
+        generation.evaluations() >= self.max
+    }
+}
+
+impl<G: Genome> ParetoStopCondition<G> for MaxEvaluations {
+    fn stop(&self, generation: &ParetoGeneration<G>) -> bool {
         generation.evaluations() >= self.max
     }
 }
@@ -347,8 +437,14 @@ impl<G: Genome, O> StopCondition<G, O> for MaxEvaluations {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SolutionFound;
 
-impl<G: Genome, O> StopCondition<G, O> for SolutionFound {
-    fn stop(&self, generation: &Generation<G, O>) -> bool {
+impl<G: Genome> StopCondition<G> for SolutionFound {
+    fn stop(&self, generation: &Generation<G>) -> bool {
+        generation.has_solution()
+    }
+}
+
+impl<G: Genome> ParetoStopCondition<G> for SolutionFound {
+    fn stop(&self, generation: &ParetoGeneration<G>) -> bool {
         generation.has_solution()
     }
 }
@@ -379,39 +475,45 @@ impl<F> StopWhen<F> {
     }
 }
 
-impl<G: Genome, O, F> StopCondition<G, O> for StopWhen<F>
+impl<G: Genome, F> StopCondition<G> for StopWhen<F>
 where
-    F: Fn(&Generation<G, O>) -> bool + Send + Sync,
+    F: Fn(&Generation<G>) -> bool + Send + Sync,
 {
-    fn stop(&self, generation: &Generation<G, O>) -> bool {
+    fn stop(&self, generation: &Generation<G>) -> bool {
         (self.pred)(generation)
     }
 }
 
-/// The outcome of a completed run ([`Evolver::run`]).
+impl<G: Genome, F> ParetoStopCondition<G> for StopWhen<F>
+where
+    F: Fn(&ParetoGeneration<G>) -> bool + Send + Sync,
+{
+    fn stop(&self, generation: &ParetoGeneration<G>) -> bool {
+        (self.pred)(generation)
+    }
+}
+
+/// The outcome of a completed scalar run ([`Evolver::run`]).
 ///
-/// The objective type `O` defaults to `f64` (the scalar case).
-/// Objective-specific results live in dedicated impl blocks:
-///
-/// - `O = f64`: [`best`](Self::best), the best individual ever seen.
-/// - `O = Vec<f64>`: [`front`](Self::front), the final Pareto front.
+/// Carries the last generation, the best individual ever seen
+/// ([`best`](Self::best)), the generation count, the objective evaluations
+/// spent and the wall-clock duration. Multi-objective runs yield
+/// [`ParetoRunResult`]s instead.
 #[derive(Clone, Debug)]
-pub struct RunResult<G: Genome, O = f64> {
-    generation: Generation<G, O>,
-    best: Option<Individual<G, O>>,
-    front: Vec<Individual<G, O>>,
+pub struct RunResult<G: Genome> {
+    generation: Generation<G>,
+    best: Individual<G, f64>,
     generations_run: usize,
     evaluations: usize,
     elapsed: Duration,
 }
 
-impl<G: Genome, O> RunResult<G, O> {
+impl<G: Genome> RunResult<G> {
     /// Crate-internal constructor for engines that report a best individual
-    /// (scalar evolution, island model, steady state). The front is always
-    /// empty for these engines.
+    /// (scalar evolution, island model, steady state).
     pub(crate) fn new(
-        generation: Generation<G, O>,
-        best: Option<Individual<G, O>>,
+        generation: Generation<G>,
+        best: Individual<G, f64>,
         generations_run: usize,
         evaluations: usize,
         elapsed: Duration,
@@ -419,27 +521,6 @@ impl<G: Genome, O> RunResult<G, O> {
         Self {
             generation,
             best,
-            front: Vec::new(),
-            generations_run,
-            evaluations,
-            elapsed,
-        }
-    }
-
-    /// Crate-internal constructor for front-reporting engines
-    /// (multi-objective evolution): no best individual, the front carries
-    /// the run's result.
-    pub(crate) fn with_front(
-        generation: Generation<G, O>,
-        front: Vec<Individual<G, O>>,
-        generations_run: usize,
-        evaluations: usize,
-        elapsed: Duration,
-    ) -> Self {
-        Self {
-            generation,
-            best: None,
-            front,
             generations_run,
             evaluations,
             elapsed,
@@ -448,13 +529,13 @@ impl<G: Genome, O> RunResult<G, O> {
 
     /// The last generation produced.
     #[must_use]
-    pub const fn generation(&self) -> &Generation<G, O> {
+    pub const fn generation(&self) -> &Generation<G> {
         &self.generation
     }
 
     /// Consume the result, returning the last generation.
     #[must_use]
-    pub fn into_generation(self) -> Generation<G, O> {
+    pub fn into_generation(self) -> Generation<G> {
         self.generation
     }
 
@@ -476,35 +557,87 @@ impl<G: Genome, O> RunResult<G, O> {
     pub const fn elapsed(&self) -> Duration {
         self.elapsed
     }
-}
 
-impl<G: Genome> RunResult<G, f64> {
     /// The best individual found across the whole run.
-    ///
-    /// # Panics
-    ///
-    /// Never panics in practice: scalar engines set `best` from the
-    /// best-ever tracking.
     #[must_use]
     pub fn best(&self) -> &Individual<G, f64> {
-        self.best
-            .as_ref()
-            .expect("best is set by the scalar engines")
+        &self.best
     }
 
     /// Consume the result, returning the best individual.
-    ///
-    /// # Panics
-    ///
-    /// Never panics in practice: scalar engines set `best` from the
-    /// best-ever tracking.
     #[must_use]
     pub fn into_best(self) -> Individual<G, f64> {
-        self.best.expect("best is set by the scalar engines")
+        self.best
     }
 }
 
-impl<G: Genome> RunResult<G, Vec<f64>> {
+/// The outcome of a completed multi-objective run
+/// ([`MultiObjectiveEvolver::run`]).
+///
+/// Carries the last generation, the final Pareto front
+/// ([`front`](Self::front)), the generation count, the objective
+/// evaluations spent and the wall-clock duration. Scalar runs yield
+/// [`RunResult`]s instead.
+#[derive(Clone, Debug)]
+pub struct ParetoRunResult<G: Genome> {
+    generation: ParetoGeneration<G>,
+    front: Vec<Individual<G, Vec<f64>>>,
+    generations_run: usize,
+    evaluations: usize,
+    elapsed: Duration,
+}
+
+impl<G: Genome> ParetoRunResult<G> {
+    /// Crate-internal constructor for front-reporting engines
+    /// (multi-objective evolution): no best individual, the front carries
+    /// the run's result.
+    pub(crate) fn new(
+        generation: ParetoGeneration<G>,
+        front: Vec<Individual<G, Vec<f64>>>,
+        generations_run: usize,
+        evaluations: usize,
+        elapsed: Duration,
+    ) -> Self {
+        Self {
+            generation,
+            front,
+            generations_run,
+            evaluations,
+            elapsed,
+        }
+    }
+
+    /// The last generation produced.
+    #[must_use]
+    pub const fn generation(&self) -> &ParetoGeneration<G> {
+        &self.generation
+    }
+
+    /// Consume the result, returning the last generation.
+    #[must_use]
+    pub fn into_generation(self) -> ParetoGeneration<G> {
+        self.generation
+    }
+
+    /// Number of generations produced (including the starting population).
+    #[must_use]
+    pub const fn generations_run(&self) -> usize {
+        self.generations_run
+    }
+
+    /// Objective evaluations the run spent (offspring only; see
+    /// [`ParetoGeneration::evaluations`]).
+    #[must_use]
+    pub const fn evaluations(&self) -> usize {
+        self.evaluations
+    }
+
+    /// Wall-clock time the run took.
+    #[must_use]
+    pub const fn elapsed(&self) -> Duration {
+        self.elapsed
+    }
+
     /// The final Pareto front: the non-dominated individuals found.
     #[must_use]
     pub fn front(&self) -> &[Individual<G, Vec<f64>>] {
@@ -518,334 +651,16 @@ impl<G: Genome> RunResult<G, Vec<f64>> {
     }
 }
 
-mod sealed {
-    /// Sealing super-trait for [`Objective`](super::Objective): the trait
-    /// cannot be implemented outside the crate, so the engine supports
-    /// exactly the objective kinds `f64` and `Vec<f64>`.
-    pub trait Sealed {}
-    impl Sealed for f64 {}
-    impl Sealed for Vec<f64> {}
-}
-
-/// How the engine treats one objective type.
+/// The engine mechanics shared by [`Evolver`] and
+/// [`MultiObjectiveEvolver`](MultiObjectiveEvolver).
 ///
-/// [`Evolver`] is generic over the objective type `O`; this trait carries
-/// the objective-kind-specific parts of the engine: the default selector,
-/// elite extraction, survivor selection, progress bookkeeping and result
-/// construction. It is sealed: implemented only for `f64` (scalar
-/// search, the default) and `Vec<f64>` (multi-objective search, see
-/// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver)).
-///
-/// The two implementations differ exactly where the algorithms differ:
-///
-/// - `f64`: fitness-ranked elites plus offspring survival, best-ever and
-///   stagnation bookkeeping, best-reporting results.
-/// - `Vec<f64>`: no elites, Pareto-front survival over parents and
-///   offspring, no progress bookkeeping, front-reporting results.
-pub trait Objective: sealed::Sealed + Clone {
-    /// The parent selector a fresh evolver starts with.
-    fn default_selector<G: Genome, R: Rng>() -> Box<dyn Selector<G, R, Self> + Send + Sync>;
-
-    /// Individuals that survive into the next generation unchanged: the
-    /// `count` best-ranked ones for scalar objectives; none for vector
-    /// objectives, whose survival is front-based.
-    fn elites<G: Genome>(
-        population: &Population<G, Self>,
-        count: usize,
-    ) -> Vec<Individual<G, Self>>;
-
-    /// Choose the next population of `size` individuals.
-    ///
-    /// `elites` survive unchanged, `offspring` are this generation's freshly
-    /// evaluated children, `parents` is the current population, and
-    /// `front_elitism` requests front-preserving survival. `rng` draws any
-    /// stochastic samples the policy needs.
-    fn survive<G: Genome, R: Rng>(
-        parents: &Population<G, Self>,
-        elites: Vec<Individual<G, Self>>,
-        offspring: Vec<Individual<G, Self>>,
-        size: usize,
-        front_elitism: bool,
-        rng: &mut R,
-    ) -> Population<G, Self>;
-
-    /// Fold a finished generation into the run's progress state.
-    ///
-    /// Scalar objectives track the best-ever individual and a stagnation
-    /// counter; vector objectives have no total order to track and do
-    /// nothing.
-    fn track_best<G: Genome>(
-        best_ever: &mut Option<Individual<G, Self>>,
-        stagnation: &mut usize,
-        population: &Population<G, Self>,
-    );
-
-    /// Finalize a finished population into a [`Generation`].
-    ///
-    /// Scalar generations carry the best-ever / stagnation summary; vector
-    /// generations carry the Pareto front indices. The population is
-    /// shared (`Arc`) between the engine and the generation.
-    fn finish<G: Genome>(
-        index: usize,
-        population: Arc<Population<G, Self>>,
-        best_ever: Option<&Individual<G, Self>>,
-        stagnation: usize,
-        evaluations: usize,
-        has_solution: bool,
-    ) -> Generation<G, Self>;
-
-    /// Finalize a finished run into a [`RunResult`].
-    ///
-    /// Scalar results report the best individual ever seen; vector results
-    /// report the final generation's Pareto front.
-    fn finish_run<G: Genome>(
-        generation: Generation<G, Self>,
-        best_ever: Option<Individual<G, Self>>,
-        generations_run: usize,
-        evaluations: usize,
-        elapsed: Duration,
-    ) -> RunResult<G, Self>;
-}
-
-impl Objective for f64 {
-    fn default_selector<G: Genome, R: Rng>() -> Box<dyn Selector<G, R, Self> + Send + Sync> {
-        Box::new(Tournament::new(2))
-    }
-
-    fn elites<G: Genome>(
-        population: &Population<G, Self>,
-        count: usize,
-    ) -> Vec<Individual<G, Self>> {
-        population
-            .sorted_fittest_first()
-            .into_iter()
-            .take(count)
-            .cloned()
-            .collect()
-    }
-
-    fn survive<G: Genome, R: Rng>(
-        _parents: &Population<G, Self>,
-        elites: Vec<Individual<G, Self>>,
-        offspring: Vec<Individual<G, Self>>,
-        size: usize,
-        _front_elitism: bool,
-        _rng: &mut R,
-    ) -> Population<G, Self> {
-        // Scalar survival: elites first, then the bred offspring, truncated
-        // to the population size. The truncation is a safety net: breeding
-        // already fills exactly `size` slots.
-        let mut pool: Vec<Individual<G, Self>> = Vec::with_capacity(size);
-        pool.extend(elites);
-        pool.extend(offspring);
-        pool.truncate(size);
-        Population::new(pool)
-    }
-
-    fn track_best<G: Genome>(
-        best_ever: &mut Option<Individual<G, Self>>,
-        stagnation: &mut usize,
-        population: &Population<G, Self>,
-    ) {
-        let best = population.fittest();
-        let stagnant = best_ever
-            .as_ref()
-            .is_some_and(|prev| *best.objective() <= *prev.objective());
-        if !stagnant {
-            *best_ever = Some(best.clone());
-        }
-        *stagnation = if stagnant { *stagnation + 1 } else { 0 };
-    }
-
-    fn finish<G: Genome>(
-        index: usize,
-        population: Arc<Population<G, Self>>,
-        best_ever: Option<&Individual<G, Self>>,
-        stagnation: usize,
-        evaluations: usize,
-        has_solution: bool,
-    ) -> Generation<G, Self> {
-        Generation::new(
-            index,
-            population,
-            best_ever.cloned(),
-            stagnation,
-            evaluations,
-            has_solution,
-        )
-    }
-
-    fn finish_run<G: Genome>(
-        generation: Generation<G, Self>,
-        best_ever: Option<Individual<G, Self>>,
-        generations_run: usize,
-        evaluations: usize,
-        elapsed: Duration,
-    ) -> RunResult<G, Self> {
-        RunResult::new(
-            generation,
-            Some(best_ever.expect("best_ever set with the first generation")),
-            generations_run,
-            evaluations,
-            elapsed,
-        )
-    }
-}
-
-impl Objective for Vec<f64> {
-    fn default_selector<G: Genome, R: Rng>() -> Box<dyn Selector<G, R, Self> + Send + Sync> {
-        Box::new(crate::multiobjective::ParetoTournament::new(2))
-    }
-
-    fn elites<G: Genome>(
-        _population: &Population<G, Self>,
-        _count: usize,
-    ) -> Vec<Individual<G, Self>> {
-        // Vector objectives have no fitness ranking; survival is front-based.
-        Vec::new()
-    }
-
-    fn survive<G: Genome, R: Rng>(
-        parents: &Population<G, Self>,
-        _elites: Vec<Individual<G, Self>>,
-        offspring: Vec<Individual<G, Self>>,
-        size: usize,
-        front_elitism: bool,
-        rng: &mut R,
-    ) -> Population<G, Self> {
-        if !front_elitism {
-            return Population::new(offspring.into_iter().take(size).collect());
-        }
-
-        // Pool parents and offspring by reference: the dominance pass
-        // compares both sources without materializing a cloned pool, and
-        // each survivor is copied at most once (cloned out of the parents
-        // or moved out of the offspring store). The index space is
-        // `parents` then `offspring`, exactly the pool this used to build,
-        // so the front, the sampling draws and the survivor order are
-        // bit-identical to the cloning version.
-        let n_parents = parents.len();
-        let front =
-            crate::multiobjective::pareto_front_of_pool(parents.iter().chain(offspring.iter()));
-        let mut store: Vec<Option<Individual<G, Self>>> = offspring.into_iter().map(Some).collect();
-        let pool_len = n_parents + store.len();
-        let take =
-            |idx: usize, store: &mut Vec<Option<Individual<G, Self>>>| -> Individual<G, Self> {
-                if idx < n_parents {
-                    parents.individuals()[idx].clone()
-                } else {
-                    store[idx - n_parents]
-                        .take()
-                        .expect("survivor index visited once")
-                }
-            };
-        let mut next: Vec<Individual<G, Self>> = Vec::with_capacity(size);
-
-        if front.len() >= size {
-            // The front covers (or overflows) the population: keep `size` of it.
-            let chosen: Vec<usize> = if front.len() == size {
-                front
-            } else {
-                let mut sub = sample_indices(rng, front.len(), size).into_vec();
-                sub.sort_unstable();
-                sub.into_iter().map(|j| front[j]).collect()
-            };
-            for idx in chosen {
-                next.push(take(idx, &mut store));
-            }
-        } else {
-            // Keep the whole front, then fill the remainder from non-front pool
-            // members. `need <= candidates` always holds here, so the fill is
-            // sampling without replacement.
-            let mut in_front = vec![false; pool_len];
-            for &idx in &front {
-                in_front[idx] = true;
-                next.push(take(idx, &mut store));
-            }
-            let need = size - next.len();
-            let candidates: Vec<usize> = (0..pool_len).filter(|&i| !in_front[i]).collect();
-            let mut fill = sample_indices(rng, candidates.len(), need).into_vec();
-            fill.sort_unstable();
-            for j in fill {
-                next.push(take(candidates[j], &mut store));
-            }
-        }
-
-        debug_assert_eq!(next.len(), size);
-        Population::new(next)
-    }
-
-    fn track_best<G: Genome>(
-        _best_ever: &mut Option<Individual<G, Self>>,
-        _stagnation: &mut usize,
-        _population: &Population<G, Self>,
-    ) {
-        // Vector objectives have no total order to track.
-    }
-
-    fn finish<G: Genome>(
-        index: usize,
-        population: Arc<Population<G, Self>>,
-        _best_ever: Option<&Individual<G, Self>>,
-        _stagnation: usize,
-        evaluations: usize,
-        has_solution: bool,
-    ) -> Generation<G, Self> {
-        let front = crate::multiobjective::pareto_front_of(&population);
-        Generation::with_front(index, population, front, evaluations, has_solution)
-    }
-
-    fn finish_run<G: Genome>(
-        generation: Generation<G, Self>,
-        _best_ever: Option<Individual<G, Self>>,
-        generations_run: usize,
-        evaluations: usize,
-        elapsed: Duration,
-    ) -> RunResult<G, Self> {
-        let front: Vec<Individual<G, Self>> = generation
-            .front_individuals()
-            .into_iter()
-            .cloned()
-            .collect();
-        RunResult::with_front(generation, front, generations_run, evaluations, elapsed)
-    }
-}
-
-/// The genetic algorithm engine: a fluent builder and an iterator of
-/// [`Generation`]s.
-///
-/// `G` is the genome, `F` the objective function (`Fn(&G) -> O`, higher is
-/// better), `R` the random number generator and `O` the objective type.
-/// `O` defaults to `f64` for plain scalar evolution. Set `O = Vec<f64>` for
-/// multi-objective search (the
-/// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver)
-/// alias): the engine then selects by dominance and preserves the Pareto
-/// front instead of ranking by one number. The objective-kind-specific
-/// engine behavior lives in the [`Objective`] dispatch trait.
-///
-/// Build with [`Evolver::new`] or [`Evolver::random`], configure with the
-/// consuming builder methods ([`Evolver::cross`], [`Evolver::mutate`],
-/// [`Evolver::elitism`], …), then either iterate generations or call
-/// [`Evolver::run`].
-///
-/// # Defaults
-///
-/// - Selection: [`Tournament`] of size 2 for scalar objectives;
-///   [`ParetoTournament`](crate::multiobjective::ParetoTournament) of size
-///   2 for vector objectives (tournament pressure in both worlds).
-/// - No crossover / no mutation until configured. Without a mutation
-///   operator, no new genetic material ever enters the population:
-///   offspring only clone or recombine existing genomes, so configure
-///   at least [`Evolver::mutate`] for a run to search.
-/// - `crossover_rate` / `mutation_rate`: `1.0` (operators fire whenever
-///   configured).
-/// - Elitism: `1` (scalar); Pareto-front elitism on (vector).
-/// - Termination: none; an evolver without a condition runs forever. Add
-///   one with [`Evolver::max_generations`], [`Evolver::stop_on_solution`],
-///   [`Evolver::stop_when`] or the objective-kind shorthands
-///   ([`Evolver::stop_on_fitness`] and [`Evolver::stop_on_stagnation`] for
-///   scalar search).
-pub struct Evolver<G: Genome, F, R: Rng, O = f64> {
+/// Holds everything that does not depend on the objective kind: the
+/// population, the operators and their rates, the repair and solution
+/// hooks, and the run counters. Each engine adds its kind-specific state
+/// (the termination conditions, plus best-ever and stagnation tracking
+/// for scalar search), breeds and evaluates through the core, and hands
+/// the finished population to its own generation constructor.
+struct EngineCore<G: Genome, F, R: Rng, O> {
     // Shared with each handed-out `Generation`: producing a generation
     // costs a refcount bump instead of a deep clone of the population.
     population: Arc<Population<G, O>>,
@@ -854,11 +669,9 @@ pub struct Evolver<G: Genome, F, R: Rng, O = f64> {
     selector: Box<dyn Selector<G, R, O> + Send + Sync>,
     crossover: Option<Box<dyn Crossover<G, R> + Send + Sync>>,
     mutation: Option<Box<dyn Mutator<G, R> + Send + Sync>>,
+    survival: Box<dyn Survival<G, R, O> + Send + Sync>,
     crossover_rate: f64,
     mutation_rate: f64,
-    elitism: usize,
-    pareto_elitism: bool,
-    conditions: Vec<Box<dyn StopCondition<G, O> + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed repair hook; see `repair`
@@ -866,345 +679,13 @@ pub struct Evolver<G: Genome, F, R: Rng, O = f64> {
     // One-shot flag: set by `repair`, consumed by the first generation
     // call, which repairs and re-evaluates the seed population.
     repair_pending: bool,
-    best_ever: Option<Individual<G, O>>,
-    stagnation: usize,
     evaluations: usize,
     index: usize,
     finished: bool,
     started: Instant,
 }
 
-impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O> {
-    /// Create an evolver over an already-evaluated population.
-    ///
-    /// Panics (via [`Population::new`]) if the population is empty.
-    pub fn new(population: Population<G, O>, objective: F, rng: R) -> Self {
-        Self {
-            population: Arc::new(population),
-            objective,
-            rng,
-            selector: O::default_selector(),
-            crossover: None,
-            mutation: None,
-            crossover_rate: 1.0,
-            mutation_rate: 1.0,
-            elitism: 1,
-            pareto_elitism: true,
-            conditions: Vec::new(),
-            solution_when: None,
-            repair: None,
-            repair_pending: false,
-            best_ever: None,
-            stagnation: 0,
-            evaluations: 0,
-            index: 0,
-            finished: false,
-            started: Instant::now(),
-        }
-    }
-}
-
-impl<G: Genome, F, R: Rng, O> Evolver<G, F, R, O> {
-    /// Set the selection operator (default: [`Tournament`] of size 2 for
-    /// scalar objectives; [`ParetoTournament`](crate::multiobjective::ParetoTournament)
-    /// of size 2 for vector objectives).
-    #[must_use]
-    pub fn select<S>(mut self, selector: S) -> Self
-    where
-        S: Selector<G, R, O> + Send + Sync + 'static,
-    {
-        self.selector = Box::new(selector);
-        self
-    }
-
-    /// Set the crossover operator. Without it, offspring are mutated
-    /// clones of a single selected parent.
-    #[must_use]
-    pub fn cross<C>(mut self, crossover: C) -> Self
-    where
-        C: Crossover<G, R> + Send + Sync + 'static,
-    {
-        self.crossover = Some(Box::new(crossover));
-        self
-    }
-
-    /// Set the mutation operator. Without it, offspring are exact clones.
-    #[must_use]
-    pub fn mutate<M>(mut self, mutation: M) -> Self
-    where
-        M: Mutator<G, R> + Send + Sync + 'static,
-    {
-        self.mutation = Some(Box::new(mutation));
-        self
-    }
-
-    /// Probability that crossover fires per breeding attempt (default
-    /// `1.0`). Must be within `[0.0, 1.0]`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `rate` is outside `[0.0, 1.0]` or not finite.
-    #[must_use]
-    pub fn crossover_rate(mut self, rate: f64) -> Self {
-        assert!(
-            rate.is_finite() && (0.0..=1.0).contains(&rate),
-            "crossover rate must be within [0, 1]"
-        );
-        self.crossover_rate = rate;
-        self
-    }
-
-    /// Probability that mutation fires per offspring (default `1.0`).
-    /// Must be within `[0.0, 1.0]`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `rate` is outside `[0.0, 1.0]` or not finite.
-    #[must_use]
-    pub fn mutation_rate(mut self, rate: f64) -> Self {
-        assert!(
-            rate.is_finite() && (0.0..=1.0).contains(&rate),
-            "mutation rate must be within [0, 1]"
-        );
-        self.mutation_rate = rate;
-        self
-    }
-
-    /// Update the crossover probability in place.
-    ///
-    /// Unlike the [`crossover_rate`](Self::crossover_rate) builder, this takes
-    /// `&mut self` so the rate can be changed between generations, the hook
-    /// adaptive schemes such as
-    /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `rate` is outside `[0.0, 1.0]` or not finite.
-    pub fn set_crossover_rate(&mut self, rate: f64) {
-        assert!(
-            rate.is_finite() && (0.0..=1.0).contains(&rate),
-            "crossover rate must be within [0, 1]"
-        );
-        self.crossover_rate = rate;
-    }
-
-    /// Update the mutation probability in place.
-    ///
-    /// Unlike the [`mutation_rate`](Self::mutation_rate) builder, this takes
-    /// `&mut self` so the rate can be changed between generations, the hook
-    /// adaptive schemes such as
-    /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `rate` is outside `[0.0, 1.0]` or not finite.
-    pub fn set_mutation_rate(&mut self, rate: f64) {
-        assert!(
-            rate.is_finite() && (0.0..=1.0).contains(&rate),
-            "mutation rate must be within [0, 1]"
-        );
-        self.mutation_rate = rate;
-    }
-
-    /// Add a termination condition. The run stops as soon as any condition
-    /// fires.
-    ///
-    /// Any [`StopCondition`] over the objective type works, including a
-    /// [`StopWhen`] closure over vector generations:
-    ///
-    /// ```
-    /// use talgene::multiobjective::MultiObjectiveEvolver;
-    /// use talgene::prelude::*;
-    /// use rand::rngs::StdRng;
-    /// use rand::SeedableRng;
-    ///
-    /// let objectives = |g: &Bits| vec![g.count_ones() as f64];
-    /// let mut evolver = MultiObjectiveEvolver::random(
-    ///     16,
-    ///     |rng| Bits::random(8, rng),
-    ///     objectives,
-    ///     StdRng::seed_from_u64(0),
-    /// )
-    /// .stop_when(StopWhen::new(|generation: &Generation<Bits, Vec<f64>>| {
-    ///     generation.front_size() >= 1
-    /// }));
-    /// assert!(evolver.next().is_some());
-    /// ```
-    #[must_use]
-    pub fn stop_when<C>(mut self, condition: C) -> Self
-    where
-        C: StopCondition<G, O> + Send + Sync + 'static,
-    {
-        self.conditions.push(Box::new(condition));
-        self
-    }
-
-    /// Shorthand for `.stop_when(MaxGenerations::new(max))`.
-    #[must_use]
-    pub fn max_generations(self, max: usize) -> Self {
-        self.stop_when(MaxGenerations::new(max))
-    }
-
-    /// Shorthand for `.stop_when(SolutionFound)`.
-    #[must_use]
-    pub fn stop_on_solution(self) -> Self {
-        self.stop_when(SolutionFound)
-    }
-
-    /// Shorthand for `.stop_when(MaxEvaluations::new(max))`.
-    #[must_use]
-    pub fn stop_on_evaluations(self, max: usize) -> Self {
-        self.stop_when(MaxEvaluations::new(max))
-    }
-
-    /// Mark individuals satisfying `pred` as solutions: generations
-    /// containing at least one report [`Generation::has_solution`] `true`,
-    /// and [`Evolver::stop_on_solution`] then stops the run.
-    #[must_use]
-    pub fn solution_when<P>(mut self, pred: P) -> Self
-    where
-        P: Fn(&G) -> bool + Send + Sync + 'static,
-    {
-        self.solution_when = Some(Box::new(pred));
-        self
-    }
-
-    /// Repair every bred offspring genome in place, after crossover and
-    /// mutation but before fitness evaluation.
-    ///
-    /// Use this to enforce genome invariants the operators can break (a
-    /// segment-swap crossover on a permutation, say): this hook is where
-    /// a [`Genome`]-level repair capability is applied.
-    ///
-    /// The initial population is held to the same invariant: when this
-    /// hook is configured, the seeds are repaired and re-evaluated before
-    /// the first generation is bred or yielded, so a malformed seed can
-    /// never be evaluated or carried into the best-ever tracking. The
-    /// re-evaluation pass is not counted in [`evaluations`](Self::evaluations)
-    /// (seed evaluation never was). Elites skip repair: everything the
-    /// engine breeds or keeps is already valid.
-    ///
-    /// ```
-    /// use talgene::prelude::*;
-    /// use rand::SeedableRng;
-    /// use rand::rngs::StdRng;
-    ///
-    /// // Keep permutation genomes valid after any crossover.
-    /// let fitness = |g: &Permutation| g.len() as f64;
-    /// let evolver = Evolver::random(
-    ///     16,
-    ///     |rng| Permutation::random(8, rng),
-    ///     fitness,
-    ///     StdRng::seed_from_u64(0),
-    /// )
-    /// .repair(|g: &mut Permutation| {
-    ///     if !g.is_valid() {
-    ///         *g = Permutation::identity(g.len());
-    ///     }
-    /// });
-    /// ```
-    #[must_use]
-    pub fn repair<P>(mut self, repair: P) -> Self
-    where
-        P: Fn(&mut G) + Send + Sync + 'static,
-    {
-        self.repair = Some(Box::new(repair));
-        self.repair_pending = true;
-        self
-    }
-
-    /// The current population (for inspection between generations).
-    #[must_use]
-    pub fn population(&self) -> &Population<G, O> {
-        &self.population
-    }
-
-    /// Whether the evolver has exhausted its conditions (or been exhausted
-    /// by iteration).
-    #[must_use]
-    pub const fn is_finished(&self) -> bool {
-        self.finished
-    }
-
-    /// Consume the evolver's generation-0 snapshot without yielding it.
-    ///
-    /// The island model starts every island from its evaluated initial
-    /// population and never surfaces an evolver-level generation 0, so
-    /// the first [`Evolver::make_generation`](Self::make_generation)
-    /// call must breed immediately instead of re-yielding the starting
-    /// population.
-    pub(crate) fn skip_initial_generation(&mut self) {
-        self.index = 1;
-    }
-
-    /// Objective evaluations the evolver has spent so far (offspring only;
-    /// the initial population is evaluated by the caller or by
-    /// [`Evolver::random`] and is not counted).
-    #[must_use]
-    pub const fn evaluations(&self) -> usize {
-        self.evaluations
-    }
-}
-
-impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O>
-where
-    O: Clone,
-{
-    /// Mutable access to the current population.
-    ///
-    /// Mostly used by the island model's migration
-    /// ([`crate::island::Migrator`]) to inject immigrants; mutations take
-    /// effect in the next generation. The mutation clones the population
-    /// first when a handed-out generation still shares it, so generations
-    /// already yielded are never affected.
-    pub fn population_mut(&mut self) -> &mut Population<G, O> {
-        Arc::make_mut(&mut self.population)
-    }
-}
-
-impl<G: Genome, F, R: Rng> Evolver<G, F, R, f64> {
-    /// Number of top individuals carried over unchanged into the next
-    /// generation (default `1`). Clamped to the population size.
-    ///
-    /// Scalar-only: vector-objective survival is front-based instead (see
-    /// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver)).
-    #[must_use]
-    pub const fn elitism(mut self, n: usize) -> Self {
-        self.elitism = n;
-        self
-    }
-
-    /// Shorthand for `.stop_when(FitnessTarget::new(target))`.
-    #[must_use]
-    pub fn stop_on_fitness(self, target: f64) -> Self {
-        self.stop_when(FitnessTarget::new(target))
-    }
-
-    /// Shorthand for `.stop_when(NoImprovement::new(limit))`.
-    #[must_use]
-    pub fn stop_on_stagnation(self, limit: usize) -> Self {
-        self.stop_when(NoImprovement::new(limit))
-    }
-}
-
-impl<G: Genome, F, R: Rng> Evolver<G, F, R, Vec<f64>> {
-    /// Whether the next generation preserves the Pareto front of parents and
-    /// offspring (default `true`).
-    ///
-    /// When `false`, the bred offspring simply replace the population.
-    /// Turning elitism off removes the guarantee that no front
-    /// individual is lost.
-    #[must_use]
-    pub const fn pareto_elitism(mut self, enabled: bool) -> Self {
-        self.pareto_elitism = enabled;
-        self
-    }
-}
-
-impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O>
-where
-    F: Fn(&G) -> O,
-{
+impl<G: Genome, F, R: Rng, O> EngineCore<G, F, R, O> {
     /// Apply mutation to one offspring genome, gated by `mutation_rate`.
     fn mutate_offspring(&mut self, genome: G) -> G {
         if let Some(mu) = &self.mutation {
@@ -1215,6 +696,86 @@ where
         genome
     }
 
+    /// Breed the next generation's genomes (no objective evaluation yet):
+    /// returns the freshly bred, not-yet-evaluated genomes. The survival
+    /// operator decides how many are bred via [`Survival::offspring_quota`],
+    /// reserving the carry-over slots; splitting breeding from evaluation
+    /// lets the `rayon` feature evaluate the genomes in parallel.
+    fn breed_genomes(&mut self) -> Vec<G> {
+        let size = self.population.len();
+        // The survival operator reserves the carry-over slots (the elites for
+        // scalar survival, the front members for Pareto survival) and the rest
+        // are bred. Which individuals survive is decided inside the operator,
+        // so this loop is objective-kind agnostic.
+        let quota = self.survival.offspring_quota(size);
+
+        let mut genomes: Vec<G> = Vec::with_capacity(quota);
+        while genomes.len() < quota {
+            // Keep the selected parents as borrowed references: crossover
+            // reads their genes inside a scoped block, so neither parent
+            // needs cloning. Only the no-crossover branch, which breeds a
+            // copy of `p1`, clones the genome it consumes. The selection
+            // and rate-draw order is unchanged, so seeded runs are
+            // bit-identical to the cloning version.
+            let p1 = self.selector.select(&self.population, &mut self.rng);
+            let p2 = self.selector.select(&self.population, &mut self.rng);
+
+            let crosses =
+                self.crossover.is_some() && self.rng.random::<f64>() < self.crossover_rate;
+            if crosses {
+                let (c1, c2) = {
+                    let cx = self.crossover.as_ref().expect("crossover presence checked");
+                    cx.cross(p1.genome(), p2.genome(), &mut self.rng)
+                };
+                genomes.push(self.mutate_offspring(c1));
+                if genomes.len() < quota {
+                    genomes.push(self.mutate_offspring(c2));
+                }
+            } else {
+                let genome = p1.genome().clone();
+                genomes.push(self.mutate_offspring(genome));
+            }
+        }
+
+        // Repair hook: enforce genome invariants after breeding, before
+        // evaluation (carried-over individuals are already valid and skip
+        // this).
+        if let Some(repair) = &self.repair {
+            for genome in &mut genomes {
+                repair(genome);
+            }
+        }
+
+        genomes
+    }
+
+    /// Whether any individual of `population` satisfies the
+    /// `solution_when` predicate.
+    fn has_solution(&self, population: &Population<G, O>) -> bool {
+        self.solution_when
+            .as_ref()
+            .is_some_and(|pred| population.iter().any(|ind| pred(ind.genome())))
+    }
+
+    /// Form the next population from evaluated offspring through the
+    /// survival operator and keep it as the breeding stock: one refcount
+    /// bump instead of the deep clone this used to cost.
+    fn survive_offspring(&mut self, evaluated: Vec<Individual<G, O>>) -> Arc<Population<G, O>> {
+        let size = self.population.len();
+        let population =
+            Arc::new(
+                self.survival
+                    .survive(&self.population, evaluated, size, &mut self.rng),
+            );
+        self.population = Arc::clone(&population);
+        population
+    }
+}
+
+impl<G: Genome, F, R: Rng, O: Clone> EngineCore<G, F, R, O>
+where
+    F: Fn(&G) -> O,
+{
     /// Repair and re-evaluate the seed population, once, when a repair
     /// hook is configured.
     ///
@@ -1252,92 +813,421 @@ where
     /// when a repair hook is configured and the seeds have not been
     /// repaired yet. Idempotent: the one-shot flag makes later calls
     /// no-ops.
-    pub(crate) fn repair_seeds_if_pending(&mut self) {
+    fn repair_seeds_if_pending(&mut self) {
         if self.repair_pending {
             self.repair_seeds();
         }
     }
+}
 
-    /// Breed the next generation's genomes (no objective evaluation yet):
-    /// returns the elite individuals (surviving unchanged) plus the freshly
-    /// bred, not-yet-evaluated genomes. Splitting breeding from evaluation
-    /// lets the `rayon` feature evaluate the genomes in parallel.
-    fn breed_genomes(&mut self) -> (Vec<Individual<G, O>>, Vec<G>) {
-        let size = self.population.len();
-        // Elites survive unchanged (dispatch: scalar keeps the fitness-ranked
-        // top; vector keeps none, survival there is front-based).
-        let elites = O::elites(&self.population, self.elitism.min(size));
-
-        let mut genomes: Vec<G> = Vec::with_capacity(size - elites.len());
-        while elites.len() + genomes.len() < size {
-            // Keep the selected parents as borrowed references: crossover
-            // reads their genes inside a scoped block, so neither parent
-            // needs cloning. Only the no-crossover branch, which breeds a
-            // copy of `p1`, clones the genome it consumes. The selection
-            // and rate-draw order is unchanged, so seeded runs are
-            // bit-identical to the cloning version.
-            let p1 = self.selector.select(&self.population, &mut self.rng);
-            let p2 = self.selector.select(&self.population, &mut self.rng);
-
-            let crosses =
-                self.crossover.is_some() && self.rng.random::<f64>() < self.crossover_rate;
-            if crosses {
-                let (c1, c2) = {
-                    let cx = self.crossover.as_ref().expect("crossover presence checked");
-                    cx.cross(p1.genome(), p2.genome(), &mut self.rng)
-                };
-                genomes.push(self.mutate_offspring(c1));
-                if elites.len() + genomes.len() < size {
-                    genomes.push(self.mutate_offspring(c2));
-                }
-            } else {
-                let genome = p1.genome().clone();
-                genomes.push(self.mutate_offspring(genome));
-            }
-        }
-
-        // Repair hook: enforce genome invariants after breeding, before
-        // evaluation (elites are carried over valid and skip this).
-        if let Some(repair) = &self.repair {
-            for genome in &mut genomes {
-                repair(genome);
-            }
-        }
-
-        (elites, genomes)
-    }
-
-    /// Consume a finished population into a [`Generation`], updating
-    /// progress bookkeeping (dispatch) and checking termination conditions.
-    fn finish_generation(&mut self, population: Arc<Population<G, O>>) -> Generation<G, O> {
-        O::track_best(&mut self.best_ever, &mut self.stagnation, &population);
-
-        let has_solution = self
-            .solution_when
-            .as_ref()
-            .is_some_and(|pred| population.iter().any(|ind| pred(ind.genome())));
-
-        let generation = O::finish(
-            self.index,
-            population,
-            self.best_ever.as_ref(),
-            self.stagnation,
-            self.evaluations,
-            has_solution,
-        );
-        self.index += 1;
-
-        if self.conditions.iter().any(|c| c.stop(&generation)) {
-            self.finished = true;
-        }
-
-        generation
+#[cfg(not(feature = "rayon"))]
+impl<G: Genome, F, R: Rng, O> EngineCore<G, F, R, O>
+where
+    F: Fn(&G) -> O,
+{
+    /// Breed, evaluate and survive one generation, evaluating the offspring
+    /// serially.
+    fn next_population(&mut self) -> Arc<Population<G, O>> {
+        let genomes = self.breed_genomes();
+        self.evaluations += genomes.len();
+        let evaluated: Vec<Individual<G, O>> = genomes
+            .into_iter()
+            .map(|g| Individual::evaluate(g, &self.objective))
+            .collect();
+        self.survive_offspring(evaluated)
     }
 }
 
-impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O>
+#[cfg(feature = "rayon")]
+impl<G: Genome, F, R: Rng, O> EngineCore<G, F, R, O>
 where
-    F: Fn(&G) -> O,
+    F: Fn(&G) -> O + Sync,
+    O: Send,
+{
+    /// Breed and survive one generation, evaluating the offspring genomes
+    /// in parallel with rayon.
+    fn next_population(&mut self) -> Arc<Population<G, O>> {
+        let genomes = self.breed_genomes();
+        self.evaluations += genomes.len();
+        let evaluated: Vec<Individual<G, O>> = {
+            use rayon::prelude::*;
+            genomes
+                .into_par_iter()
+                .map(|g| Individual::evaluate(g, &self.objective))
+                .collect()
+        };
+        self.survive_offspring(evaluated)
+    }
+}
+
+/// The fluent configuration shared by the two evolution engines.
+///
+/// [`Evolver`] (scalar objectives) and [`MultiObjectiveEvolver`] (vector
+/// objectives) expose the same builder: every method below configures the
+/// shared [`EngineCore`] and is objective-kind agnostic, so it is written
+/// once here and expanded into both engines instead of being duplicated.
+/// The engine-specific parts (the constructors' defaults, the objective
+/// type of [`stop_when`](Self::stop_when) and the run summaries) are
+/// implemented per engine.
+macro_rules! engine_api {
+    ($engine:ident, $objective:ty) => {
+        impl<G: Genome, F, R: Rng> $engine<G, F, R> {
+            /// Set the selection operator (default: [`Tournament`] of size 2
+            /// for scalar objectives;
+            /// [`ParetoTournament`](crate::multiobjective::ParetoTournament)
+            /// of size 2 for vector objectives).
+            #[must_use]
+            pub fn select<S>(mut self, selector: S) -> Self
+            where
+                S: Selector<G, R, $objective> + Send + Sync + 'static,
+            {
+                self.core.selector = Box::new(selector);
+                self
+            }
+
+            /// Set the crossover operator. Without it, offspring are mutated
+            /// clones of a single selected parent.
+            #[must_use]
+            pub fn cross<C>(mut self, crossover: C) -> Self
+            where
+                C: Crossover<G, R> + Send + Sync + 'static,
+            {
+                self.core.crossover = Some(Box::new(crossover));
+                self
+            }
+
+            /// Set the mutation operator. Without it, offspring are exact
+            /// clones.
+            #[must_use]
+            pub fn mutate<M>(mut self, mutation: M) -> Self
+            where
+                M: Mutator<G, R> + Send + Sync + 'static,
+            {
+                self.core.mutation = Some(Box::new(mutation));
+                self
+            }
+
+            /// Set the survival operator, which decides how the next
+            /// generation is formed from the parents and the offspring
+            /// (default: [`FitnessSurvival`] carrying one elite for scalar
+            /// objectives, [`ParetoSurvival`] preserving the front for
+            /// vector objectives).
+            #[must_use]
+            pub fn survive<S>(mut self, survival: S) -> Self
+            where
+                S: Survival<G, R, $objective> + 'static,
+            {
+                self.core.survival = Box::new(survival);
+                self
+            }
+
+            /// Probability that crossover fires per breeding attempt
+            /// (default `1.0`). Must be within `[0.0, 1.0]`.
+            ///
+            /// # Panics
+            ///
+            /// Panics if `rate` is outside `[0.0, 1.0]` or not finite.
+            #[must_use]
+            pub fn crossover_rate(mut self, rate: f64) -> Self {
+                assert!(
+                    rate.is_finite() && (0.0..=1.0).contains(&rate),
+                    "crossover rate must be within [0, 1]"
+                );
+                self.core.crossover_rate = rate;
+                self
+            }
+
+            /// Probability that mutation fires per offspring (default
+            /// `1.0`). Must be within `[0.0, 1.0]`.
+            ///
+            /// # Panics
+            ///
+            /// Panics if `rate` is outside `[0.0, 1.0]` or not finite.
+            #[must_use]
+            pub fn mutation_rate(mut self, rate: f64) -> Self {
+                assert!(
+                    rate.is_finite() && (0.0..=1.0).contains(&rate),
+                    "mutation rate must be within [0, 1]"
+                );
+                self.core.mutation_rate = rate;
+                self
+            }
+
+            /// Update the crossover probability in place.
+            ///
+            /// Unlike the [`crossover_rate`](Self::crossover_rate) builder,
+            /// this takes `&mut self` so the rate can be changed between
+            /// generations, the hook adaptive schemes such as
+            /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
+            ///
+            /// # Panics
+            ///
+            /// Panics if `rate` is outside `[0.0, 1.0]` or not finite.
+            pub fn set_crossover_rate(&mut self, rate: f64) {
+                assert!(
+                    rate.is_finite() && (0.0..=1.0).contains(&rate),
+                    "crossover rate must be within [0, 1]"
+                );
+                self.core.crossover_rate = rate;
+            }
+
+            /// Update the mutation probability in place.
+            ///
+            /// Unlike the [`mutation_rate`](Self::mutation_rate) builder,
+            /// this takes `&mut self` so the rate can be changed between
+            /// generations, the hook adaptive schemes such as
+            /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
+            ///
+            /// # Panics
+            ///
+            /// Panics if `rate` is outside `[0.0, 1.0]` or not finite.
+            pub fn set_mutation_rate(&mut self, rate: f64) {
+                assert!(
+                    rate.is_finite() && (0.0..=1.0).contains(&rate),
+                    "mutation rate must be within [0, 1]"
+                );
+                self.core.mutation_rate = rate;
+            }
+
+            /// Shorthand for `.stop_when(MaxGenerations::new(max))`.
+            #[must_use]
+            pub fn max_generations(self, max: usize) -> Self {
+                self.stop_when(MaxGenerations::new(max))
+            }
+
+            /// Shorthand for `.stop_when(SolutionFound)`.
+            #[must_use]
+            pub fn stop_on_solution(self) -> Self {
+                self.stop_when(SolutionFound)
+            }
+
+            /// Shorthand for `.stop_when(MaxEvaluations::new(max))`.
+            #[must_use]
+            pub fn stop_on_evaluations(self, max: usize) -> Self {
+                self.stop_when(MaxEvaluations::new(max))
+            }
+
+            /// Mark individuals satisfying `pred` as solutions: generations
+            /// containing at least one report [`Generation::has_solution`]
+            /// `true`, and [`stop_on_solution`](Self::stop_on_solution) then
+            /// stops the run.
+            #[must_use]
+            pub fn solution_when<P>(mut self, pred: P) -> Self
+            where
+                P: Fn(&G) -> bool + Send + Sync + 'static,
+            {
+                self.core.solution_when = Some(Box::new(pred));
+                self
+            }
+
+            /// Repair every bred offspring genome in place, after crossover
+            /// and mutation but before fitness evaluation.
+            ///
+            /// Use this to enforce genome invariants the operators can
+            /// break (a segment-swap crossover on a permutation, say):
+            /// this hook is where a [`Genome`]-level repair capability is
+            /// applied.
+            ///
+            /// The initial population is held to the same invariant: when
+            /// this hook is configured, the seeds are repaired and
+            /// re-evaluated before the first generation is bred or yielded,
+            /// so a malformed seed can never be evaluated or carried
+            /// forward. The re-evaluation pass is not counted in
+            /// [`evaluations`](Self::evaluations) (seed evaluation never
+            /// was). Elites skip repair: everything the engine breeds or
+            /// keeps is already valid.
+            ///
+            /// ```
+            /// use talgene::prelude::*;
+            /// use rand::SeedableRng;
+            /// use rand::rngs::StdRng;
+            ///
+            /// // Keep permutation genomes valid after any crossover.
+            /// let fitness = |g: &Permutation| g.len() as f64;
+            /// let evolver = Evolver::random(
+            ///     16,
+            ///     |rng| Permutation::random(8, rng),
+            ///     fitness,
+            ///     StdRng::seed_from_u64(0),
+            /// )
+            /// .repair(|g: &mut Permutation| {
+            ///     if !g.is_valid() {
+            ///         *g = Permutation::identity(g.len());
+            ///     }
+            /// });
+            /// ```
+            #[must_use]
+            pub fn repair<P>(mut self, repair: P) -> Self
+            where
+                P: Fn(&mut G) + Send + Sync + 'static,
+            {
+                self.core.repair = Some(Box::new(repair));
+                self.core.repair_pending = true;
+                self
+            }
+
+            /// The current population (for inspection between generations).
+            #[must_use]
+            pub fn population(&self) -> &Population<G, $objective> {
+                &self.core.population
+            }
+
+            /// Mutable access to the current population.
+            ///
+            /// Mostly used by the island model's migration
+            /// ([`crate::island::Migrator`]) to inject immigrants;
+            /// mutations take effect in the next generation. The mutation
+            /// clones the population first when a handed-out generation
+            /// still shares it, so generations already yielded are never
+            /// affected.
+            pub fn population_mut(&mut self) -> &mut Population<G, $objective> {
+                Arc::make_mut(&mut self.core.population)
+            }
+
+            /// Whether the engine has exhausted its conditions (or been
+            /// exhausted by iteration).
+            #[must_use]
+            pub const fn is_finished(&self) -> bool {
+                self.core.finished
+            }
+
+            /// Objective evaluations the engine has spent so far (offspring
+            /// only; the initial population is evaluated by the caller or
+            /// by [`random`](Self::random) and is not counted).
+            #[must_use]
+            pub const fn evaluations(&self) -> usize {
+                self.core.evaluations
+            }
+        }
+    };
+}
+
+/// The genetic algorithm engine: a fluent builder and an iterator of
+/// [`Generation`]s.
+///
+/// `G` is the genome, `F` the fitness function (`Fn(&G) -> f64`, higher is
+/// better) and `R` the random number generator. For genuinely conflicting
+/// objectives use [`MultiObjectiveEvolver`], which selects by dominance and
+/// preserves the Pareto front instead of ranking by one number.
+///
+/// Build with [`Evolver::new`] or [`Evolver::random`], configure with the
+/// consuming builder methods ([`Evolver::cross`], [`Evolver::mutate`],
+/// [`Evolver::survive`], …), then either iterate generations or call
+/// [`Evolver::run`].
+///
+/// # Defaults
+///
+/// - Selection: [`Tournament`] of size 2.
+/// - Survival: [`FitnessSurvival`] carrying one elite.
+/// - No crossover / no mutation until configured. Without a mutation
+///   operator, no new genetic material ever enters the population:
+///   offspring only clone or recombine existing genomes, so configure
+///   at least [`Evolver::mutate`] for a run to search.
+/// - `crossover_rate` / `mutation_rate`: `1.0` (operators fire whenever
+///   configured).
+/// - Termination: none; an evolver without a condition runs forever. Add
+///   one with [`Evolver::max_generations`], [`Evolver::stop_on_solution`],
+///   [`Evolver::stop_when`] or the fitness shorthands
+///   ([`Evolver::stop_on_fitness`] and [`Evolver::stop_on_stagnation`]).
+pub struct Evolver<G: Genome, F, R: Rng> {
+    core: EngineCore<G, F, R, f64>,
+    conditions: Vec<Box<dyn StopCondition<G> + Send + Sync>>,
+    // Scalar bookkeeping: the best individual ever seen and the number of
+    // consecutive generations that failed to beat it.
+    best_ever: Option<Individual<G, f64>>,
+    stagnation: usize,
+}
+
+impl<G: Genome, F, R: Rng> Evolver<G, F, R> {
+    /// Create an evolver over an already-evaluated population.
+    ///
+    /// Panics (via [`Population::new`]) if the population is empty.
+    pub fn new(population: Population<G, f64>, objective: F, rng: R) -> Self {
+        Self {
+            core: EngineCore {
+                population: Arc::new(population),
+                objective,
+                rng,
+                selector: Box::new(Tournament::new(2)),
+                crossover: None,
+                mutation: None,
+                survival: Box::new(FitnessSurvival::new(1)),
+                crossover_rate: 1.0,
+                mutation_rate: 1.0,
+                solution_when: None,
+                repair: None,
+                repair_pending: false,
+                evaluations: 0,
+                index: 0,
+                finished: false,
+                started: Instant::now(),
+            },
+            conditions: Vec::new(),
+            best_ever: None,
+            stagnation: 0,
+        }
+    }
+
+    /// Add a termination condition. The run stops as soon as any condition
+    /// fires.
+    ///
+    /// Any [`StopCondition`] over scalar generations works, including a
+    /// [`StopWhen`] closure:
+    ///
+    /// ```
+    /// use talgene::prelude::*;
+    /// use rand::rngs::StdRng;
+    /// use rand::SeedableRng;
+    ///
+    /// let fitness = |g: &Bits| g.count_ones() as f64;
+    /// let mut evolver = Evolver::random(
+    ///     16,
+    ///     |rng| Bits::random(8, rng),
+    ///     fitness,
+    ///     StdRng::seed_from_u64(0),
+    /// )
+    /// .stop_when(StopWhen::new(|generation: &Generation<Bits>| {
+    ///     generation.best_fitness() >= 8.0
+    /// }));
+    /// assert!(evolver.next().is_some());
+    /// ```
+    #[must_use]
+    pub fn stop_when<C>(mut self, condition: C) -> Self
+    where
+        C: StopCondition<G> + Send + Sync + 'static,
+    {
+        self.conditions.push(Box::new(condition));
+        self
+    }
+
+    /// Shorthand for `.stop_when(FitnessTarget::new(target))`.
+    #[must_use]
+    pub fn stop_on_fitness(self, target: f64) -> Self {
+        self.stop_when(FitnessTarget::new(target))
+    }
+
+    /// Shorthand for `.stop_when(NoImprovement::new(limit))`.
+    #[must_use]
+    pub fn stop_on_stagnation(self, limit: usize) -> Self {
+        self.stop_when(NoImprovement::new(limit))
+    }
+
+    /// Consume the evolver's generation-0 snapshot without yielding it.
+    ///
+    /// The island model starts every island from its evaluated initial
+    /// population and never surfaces an evolver-level generation 0, so
+    /// the first [`make_generation`](Self::make_generation) call must
+    /// breed immediately instead of re-yielding the starting population.
+    pub(crate) fn skip_initial_generation(&mut self) {
+        self.core.index = 1;
+    }
+}
+
+engine_api!(Evolver, f64);
+
+impl<G: Genome, F, R: Rng> Evolver<G, F, R>
+where
+    F: Fn(&G) -> f64,
 {
     /// Create an evolver over a fresh random population of `size`
     /// individuals drawn by `init` and evaluated with `objective`.
@@ -1348,80 +1238,106 @@ where
         let population = Population::random(size, init, &objective, &mut rng);
         Self::new(population, objective, rng)
     }
+
+    /// Crate-internal entry point: run the seed repair pass when a repair
+    /// hook is configured and the seeds have not been repaired yet.
+    /// Idempotent: the one-shot flag makes later calls no-ops.
+    pub(crate) fn repair_seeds_if_pending(&mut self) {
+        self.core.repair_seeds_if_pending();
+    }
+
+    /// Consume a finished population into a [`Generation`], updating the
+    /// best-ever / stagnation bookkeeping and checking termination
+    /// conditions.
+    fn finish_generation(&mut self, population: Arc<Population<G, f64>>) -> Generation<G> {
+        let best = population.fittest();
+        let stagnant = self
+            .best_ever
+            .as_ref()
+            .is_some_and(|prev| *best.objective() <= *prev.objective());
+        if !stagnant {
+            self.best_ever = Some(best.clone());
+        }
+        self.stagnation = if stagnant { self.stagnation + 1 } else { 0 };
+
+        let has_solution = self.core.has_solution(&population);
+        let generation = Generation::new(
+            self.core.index,
+            population,
+            self.best_ever.clone(),
+            self.stagnation,
+            self.core.evaluations,
+            has_solution,
+        );
+        self.core.index += 1;
+        self.check_finished(&generation);
+        generation
+    }
+
+    /// Mark the run finished as soon as any termination condition fires on
+    /// `generation`.
+    fn check_finished(&mut self, generation: &Generation<G>) {
+        if self.conditions.iter().any(|c| c.stop(generation)) {
+            self.core.finished = true;
+        }
+    }
 }
 
 #[cfg(not(feature = "rayon"))]
-impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O>
+impl<G: Genome, F, R: Rng> Evolver<G, F, R>
 where
-    F: Fn(&G) -> O,
+    F: Fn(&G) -> f64,
 {
     /// Produce the next generation, evaluating offspring serially.
-    pub(crate) fn make_generation(&mut self) -> Generation<G, O> {
-        self.repair_seeds_if_pending();
-        if self.index == 0 {
+    pub(crate) fn make_generation(&mut self) -> Generation<G> {
+        self.core.repair_seeds_if_pending();
+        if self.core.index == 0 {
             // Share the starting population with the generation: the
             // engine keeps its handle, no deep clone needed.
-            let population = Arc::clone(&self.population);
+            let population = Arc::clone(&self.core.population);
             return self.finish_generation(population);
         }
-        let (elites, genomes) = self.breed_genomes();
-        self.evaluations += genomes.len();
-        let evaluated: Vec<Individual<G, O>> = genomes
-            .into_iter()
-            .map(|g| Individual::evaluate(g, &self.objective))
-            .collect();
-        let size = self.population.len();
-        let population = Arc::new(O::survive(
-            &self.population,
-            elites,
-            evaluated,
-            size,
-            self.pareto_elitism,
-            &mut self.rng,
-        ));
-        // Keep the next population as the breeding stock: one refcount
-        // bump instead of the deep clone this used to cost.
-        self.population = Arc::clone(&population);
+        let population = self.core.next_population();
         self.finish_generation(population)
     }
 
     /// Run the genetic algorithm to completion and return the result.
     ///
     /// Iterates until a condition fires. The result carries the last
-    /// generation, the run summary (best individual for scalar objectives,
-    /// Pareto front for vector objectives), the generation count, the
-    /// objective evaluations spent and the wall-clock duration.
+    /// generation, the best individual ever seen, the generation count,
+    /// the objective evaluations spent and the wall-clock duration.
     ///
     /// # Panics
     ///
     /// Never panics on its own, but loops forever if no termination
     /// condition was configured.
-    pub fn run(mut self) -> RunResult<G, O> {
-        let started = self.started;
-        let mut last: Option<Generation<G, O>> = None;
-        while !self.finished {
+    pub fn run(mut self) -> RunResult<G> {
+        let started = self.core.started;
+        let mut last: Option<Generation<G>> = None;
+        while !self.core.finished {
             last = Some(self.make_generation());
         }
         let generation = last.expect("an evolver always yields its initial generation");
-        O::finish_run(
+        RunResult::new(
             generation,
-            self.best_ever,
-            self.index,
-            self.evaluations,
+            self.best_ever
+                .expect("best_ever set with the first generation"),
+            self.core.index,
+            self.core.evaluations,
             started.elapsed(),
         )
     }
 }
 
 #[cfg(not(feature = "rayon"))]
-impl<G: Genome, F, R: Rng, O: Objective> Iterator for Evolver<G, F, R, O>
+impl<G: Genome, F, R: Rng> Iterator for Evolver<G, F, R>
 where
-    F: Fn(&G) -> O,
+    F: Fn(&G) -> f64,
 {
-    type Item = Generation<G, O>;
+    type Item = Generation<G>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.finished {
+        if self.core.finished {
             return None;
         }
         Some(self.make_generation())
@@ -1429,42 +1345,21 @@ where
 }
 
 #[cfg(feature = "rayon")]
-impl<G: Genome, F, R: Rng, O: Objective> Evolver<G, F, R, O>
+impl<G: Genome, F, R: Rng> Evolver<G, F, R>
 where
-    F: Fn(&G) -> O + Sync,
-    O: Send,
+    F: Fn(&G) -> f64 + Sync,
 {
     /// Produce the next generation, evaluating offspring genomes in
     /// parallel with rayon.
-    pub(crate) fn make_generation(&mut self) -> Generation<G, O> {
-        self.repair_seeds_if_pending();
-        if self.index == 0 {
+    pub(crate) fn make_generation(&mut self) -> Generation<G> {
+        self.core.repair_seeds_if_pending();
+        if self.core.index == 0 {
             // Share the starting population with the generation: the
             // engine keeps its handle, no deep clone needed.
-            let population = Arc::clone(&self.population);
+            let population = Arc::clone(&self.core.population);
             return self.finish_generation(population);
         }
-        let (elites, genomes) = self.breed_genomes();
-        self.evaluations += genomes.len();
-        let evaluated: Vec<Individual<G, O>> = {
-            use rayon::prelude::*;
-            genomes
-                .into_par_iter()
-                .map(|g| Individual::evaluate(g, &self.objective))
-                .collect()
-        };
-        let size = self.population.len();
-        let population = Arc::new(O::survive(
-            &self.population,
-            elites,
-            evaluated,
-            size,
-            self.pareto_elitism,
-            &mut self.rng,
-        ));
-        // Keep the next population as the breeding stock: one refcount
-        // bump instead of the deep clone this used to cost.
-        self.population = Arc::clone(&population);
+        let population = self.core.next_population();
         self.finish_generation(population)
     }
 
@@ -1478,33 +1373,309 @@ where
     ///
     /// Never panics on its own, but loops forever if no termination
     /// condition was configured.
-    pub fn run(mut self) -> RunResult<G, O> {
-        let started = self.started;
-        let mut last: Option<Generation<G, O>> = None;
-        while !self.finished {
+    pub fn run(mut self) -> RunResult<G> {
+        let started = self.core.started;
+        let mut last: Option<Generation<G>> = None;
+        while !self.core.finished {
             last = Some(self.make_generation());
         }
         let generation = last.expect("an evolver always yields its initial generation");
-        O::finish_run(
+        RunResult::new(
             generation,
-            self.best_ever,
-            self.index,
-            self.evaluations,
+            self.best_ever
+                .expect("best_ever set with the first generation"),
+            self.core.index,
+            self.core.evaluations,
             started.elapsed(),
         )
     }
 }
 
 #[cfg(feature = "rayon")]
-impl<G: Genome, F, R: Rng, O: Objective> Iterator for Evolver<G, F, R, O>
+impl<G: Genome, F, R: Rng> Iterator for Evolver<G, F, R>
 where
-    F: Fn(&G) -> O + Sync,
-    O: Send,
+    F: Fn(&G) -> f64 + Sync,
 {
-    type Item = Generation<G, O>;
+    type Item = Generation<G>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.finished {
+        if self.core.finished {
+            return None;
+        }
+        Some(self.make_generation())
+    }
+}
+
+/// Multi-objective evolution: a fluent builder and an iterator of
+/// [`Generation`]s over vector objectives.
+///
+/// `G` is the genome, `F` the vector objective (`Fn(&G) -> Vec<f64>`,
+/// every component maximized) and `R` the random number generator. This is
+/// the multi-objective counterpart of [`Evolver`]: the same builders, the
+/// same iteration, the same `run`, but selection and survivor selection
+/// work by Pareto dominance instead of a single fitness number.
+///
+/// Build with [`MultiObjectiveEvolver::new`] or
+/// [`MultiObjectiveEvolver::random`], configure with the consuming builder
+/// methods [`Evolver`] offers, then either iterate generations or call
+/// [`MultiObjectiveEvolver::run`].
+///
+/// # Defaults
+///
+/// - Selection: [`ParetoTournament`] of size 2.
+/// - Survival: [`ParetoSurvival`] preserving the Pareto front of parents
+///   and offspring (`front_elitism` on).
+/// - No crossover / no mutation until configured. Without a mutation
+///   operator, no new genetic material ever enters the population:
+///   offspring only clone or recombine existing genomes, so configure
+///   at least [`MultiObjectiveEvolver::mutate`] for a run to search.
+/// - `crossover_rate` / `mutation_rate`: `1.0` (operators fire whenever
+///   configured).
+/// - Termination: none; an evolver without a condition runs forever. Add
+///   one with [`MultiObjectiveEvolver::max_generations`],
+///   [`MultiObjectiveEvolver::stop_on_solution`] or
+///   [`MultiObjectiveEvolver::stop_when`].
+pub struct MultiObjectiveEvolver<G: Genome, F, R: Rng> {
+    core: EngineCore<G, F, R, Vec<f64>>,
+    conditions: Vec<Box<dyn ParetoStopCondition<G> + Send + Sync>>,
+}
+
+impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R> {
+    /// Create an evolver over an already-evaluated population.
+    ///
+    /// Panics (via [`Population::new`]) if the population is empty.
+    pub fn new(population: Population<G, Vec<f64>>, objective: F, rng: R) -> Self {
+        Self {
+            core: EngineCore {
+                population: Arc::new(population),
+                objective,
+                rng,
+                selector: Box::new(ParetoTournament::new(2)),
+                crossover: None,
+                mutation: None,
+                survival: Box::new(ParetoSurvival::new(true)),
+                crossover_rate: 1.0,
+                mutation_rate: 1.0,
+                solution_when: None,
+                repair: None,
+                repair_pending: false,
+                evaluations: 0,
+                index: 0,
+                finished: false,
+                started: Instant::now(),
+            },
+            conditions: Vec::new(),
+        }
+    }
+
+    /// Add a termination condition. The run stops as soon as any condition
+    /// fires.
+    ///
+    /// Any [`ParetoStopCondition`] works, including a [`StopWhen`] closure
+    /// over Pareto generations:
+    ///
+    /// ```
+    /// use talgene::multiobjective::MultiObjectiveEvolver;
+    /// use talgene::prelude::*;
+    /// use rand::rngs::StdRng;
+    /// use rand::SeedableRng;
+    ///
+    /// let objectives = |g: &Bits| vec![g.count_ones() as f64];
+    /// let mut evolver = MultiObjectiveEvolver::random(
+    ///     16,
+    ///     |rng| Bits::random(8, rng),
+    ///     objectives,
+    ///     StdRng::seed_from_u64(0),
+    /// )
+    /// .stop_when(StopWhen::new(|generation: &ParetoGeneration<Bits>| {
+    ///     generation.front_size() >= 1
+    /// }));
+    /// assert!(evolver.next().is_some());
+    /// ```
+    #[must_use]
+    pub fn stop_when<C>(mut self, condition: C) -> Self
+    where
+        C: ParetoStopCondition<G> + Send + Sync + 'static,
+    {
+        self.conditions.push(Box::new(condition));
+        self
+    }
+}
+
+engine_api!(MultiObjectiveEvolver, Vec<f64>);
+
+impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R>
+where
+    F: Fn(&G) -> Vec<f64>,
+{
+    /// Create an evolver over a fresh random population of `size`
+    /// individuals drawn by `init` and evaluated with `objective`.
+    pub fn random<I>(size: usize, init: I, objective: F, mut rng: R) -> Self
+    where
+        I: Fn(&mut R) -> G,
+    {
+        let population = Population::random(size, init, &objective, &mut rng);
+        Self::new(population, objective, rng)
+    }
+
+    /// Consume a finished population into a [`ParetoGeneration`], computing
+    /// the Pareto front and checking termination conditions. Vector
+    /// objectives have no best-ever tracking: there is no total order to
+    /// track.
+    fn finish_generation(
+        &mut self,
+        population: Arc<Population<G, Vec<f64>>>,
+    ) -> ParetoGeneration<G> {
+        let has_solution = self.core.has_solution(&population);
+        let front = pareto_front_of(&population);
+        let generation = ParetoGeneration::new(
+            self.core.index,
+            population,
+            front,
+            self.core.evaluations,
+            has_solution,
+        );
+        self.core.index += 1;
+        self.check_finished(&generation);
+        generation
+    }
+
+    /// Mark the run finished as soon as any termination condition fires on
+    /// `generation`.
+    fn check_finished(&mut self, generation: &ParetoGeneration<G>) {
+        if self.conditions.iter().any(|c| c.stop(generation)) {
+            self.core.finished = true;
+        }
+    }
+}
+
+#[cfg(not(feature = "rayon"))]
+impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R>
+where
+    F: Fn(&G) -> Vec<f64>,
+{
+    /// Produce the next generation, evaluating offspring serially.
+    pub(crate) fn make_generation(&mut self) -> ParetoGeneration<G> {
+        self.core.repair_seeds_if_pending();
+        if self.core.index == 0 {
+            // Share the starting population with the generation: the
+            // engine keeps its handle, no deep clone needed.
+            let population = Arc::clone(&self.core.population);
+            return self.finish_generation(population);
+        }
+        let population = self.core.next_population();
+        self.finish_generation(population)
+    }
+
+    /// Run the multi-objective evolution to completion and return the
+    /// result.
+    ///
+    /// Iterates until a condition fires. The result carries the last
+    /// generation, the final Pareto front, the generation count, the
+    /// objective evaluations spent and the wall-clock duration.
+    ///
+    /// # Panics
+    ///
+    /// Never panics on its own, but loops forever if no termination
+    /// condition was configured.
+    pub fn run(mut self) -> ParetoRunResult<G> {
+        let started = self.core.started;
+        let mut last: Option<ParetoGeneration<G>> = None;
+        while !self.core.finished {
+            last = Some(self.make_generation());
+        }
+        let generation = last.expect("an evolver always yields its initial generation");
+        let front: Vec<Individual<G, Vec<f64>>> = generation
+            .front_individuals()
+            .into_iter()
+            .cloned()
+            .collect();
+        ParetoRunResult::new(
+            generation,
+            front,
+            self.core.index,
+            self.core.evaluations,
+            started.elapsed(),
+        )
+    }
+}
+
+#[cfg(not(feature = "rayon"))]
+impl<G: Genome, F, R: Rng> Iterator for MultiObjectiveEvolver<G, F, R>
+where
+    F: Fn(&G) -> Vec<f64>,
+{
+    type Item = ParetoGeneration<G>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.core.finished {
+            return None;
+        }
+        Some(self.make_generation())
+    }
+}
+
+#[cfg(feature = "rayon")]
+impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R>
+where
+    F: Fn(&G) -> Vec<f64> + Sync,
+{
+    /// Produce the next generation, evaluating offspring genomes in
+    /// parallel with rayon.
+    pub(crate) fn make_generation(&mut self) -> ParetoGeneration<G> {
+        self.core.repair_seeds_if_pending();
+        if self.core.index == 0 {
+            // Share the starting population with the generation: the
+            // engine keeps its handle, no deep clone needed.
+            let population = Arc::clone(&self.core.population);
+            return self.finish_generation(population);
+        }
+        let population = self.core.next_population();
+        self.finish_generation(population)
+    }
+
+    /// Run the multi-objective evolution to completion and return the
+    /// result.
+    ///
+    /// Iterates until a condition fires, evaluating each generation's
+    /// offspring in parallel (requires the `rayon` feature and a `Sync`
+    /// objective function).
+    ///
+    /// # Panics
+    ///
+    /// Never panics on its own, but loops forever if no termination
+    /// condition was configured.
+    pub fn run(mut self) -> ParetoRunResult<G> {
+        let started = self.core.started;
+        let mut last: Option<ParetoGeneration<G>> = None;
+        while !self.core.finished {
+            last = Some(self.make_generation());
+        }
+        let generation = last.expect("an evolver always yields its initial generation");
+        let front: Vec<Individual<G, Vec<f64>>> = generation
+            .front_individuals()
+            .into_iter()
+            .cloned()
+            .collect();
+        ParetoRunResult::new(
+            generation,
+            front,
+            self.core.index,
+            self.core.evaluations,
+            started.elapsed(),
+        )
+    }
+}
+
+#[cfg(feature = "rayon")]
+impl<G: Genome, F, R: Rng> Iterator for MultiObjectiveEvolver<G, F, R>
+where
+    F: Fn(&G) -> Vec<f64> + Sync,
+{
+    type Item = ParetoGeneration<G>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.core.finished {
             return None;
         }
         Some(self.make_generation())
@@ -1540,7 +1711,7 @@ mod tests {
         )
         .cross(SinglePoint)
         .mutate(BitFlip)
-        .elitism(1)
+        .survive(FitnessSurvival::new(1))
         .max_generations(max)
     }
 
@@ -1598,7 +1769,8 @@ mod tests {
             Individual::new(Bits::from_bools(&[false; 4]), 1.0),
             Individual::new(Bits::from_bools(&[true; 4]), 9.0),
         ]);
-        let selector: Box<dyn Selector<Bits, StdRng>> = Objective::default_selector();
+        // Mirrors the default selection a fresh scalar `Evolver` starts with.
+        let selector: Box<dyn Selector<Bits, StdRng>> = Box::new(Tournament::new(2));
         let mut rng = StdRng::seed_from_u64(21);
         for _ in 0..20 {
             assert_eq!(*selector.select(&pop, &mut rng).objective(), 9.0);
@@ -1818,7 +1990,7 @@ mod tests {
         let mut ev = Evolver::random(16, |rng| Bits::random(10, rng), onemax, rng)
             .select(Tournament::new(16))
             .mutate(BitFlip)
-            .elitism(1)
+            .survive(FitnessSurvival::new(1))
             .max_generations(20);
         let mut prev = f64::NEG_INFINITY;
         for generation in &mut ev {
@@ -1933,7 +2105,7 @@ mod tests {
         let mut ev = Evolver::random(32, |rng| Bits::random(20, rng), fitness, rng)
             .cross(SinglePoint)
             .mutate(BitFlip)
-            .elitism(1)
+            .survive(FitnessSurvival::new(1))
             .max_generations(10);
         // Exercises the rayon-gated Iterator impl (F: Sync).
         let count = ev.by_ref().count();

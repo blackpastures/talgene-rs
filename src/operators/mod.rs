@@ -1,10 +1,11 @@
-//! Evolution operators: selection, crossover, mutation, and meta-operators.
+//! Evolution operators: selection, crossover, mutation, survival, and
+//! meta-operators.
 //!
 //! All operators are plain values implementing small traits
-//! ([`Selector`], [`Crossover`], [`Mutator`]), so they are interchangeable
-//! and freely composable. The [`Evolver`](crate::Evolver) accepts any
-//! combination; the meta-operators below bundle several operators of one
-//! kind behind a single random choice.
+//! ([`Selector`], [`Crossover`], [`Mutator`], [`Survival`]), so they are
+//! interchangeable and freely composable. The [`Evolver`](crate::Evolver)
+//! accepts any combination; the meta-operators below bundle several
+//! operators of one kind behind a single random choice.
 //!
 //! # Built-in operators
 //!
@@ -72,6 +73,16 @@
 //! - [`Redraw`]: replaces one random gene with a fresh random value (any
 //!   [`Repairable`](crate::Repairable) genome).
 //!
+//! ## Survival
+//!
+//! Survival decides how the next generation is formed from the parents and
+//! the offspring:
+//!
+//! - [`FitnessSurvival`]: keep the `elite_count` fittest parents unchanged,
+//!   then add the offspring (scalar objectives).
+//! - [`ParetoSurvival`](crate::multiobjective::ParetoSurvival): preserve the
+//!   Pareto front of parents and offspring (vector objectives).
+//!
 //! ## Meta-operators
 //!
 //! [`MetaSelector`], [`MetaCrossover`] and [`MetaMutation`] hold several
@@ -136,6 +147,7 @@
 mod crossover;
 mod mutation;
 mod selection;
+mod survival;
 
 pub use crossover::{
     Arithmetic, Blend, Crossover, Cycle, HalfUniform, MultiPoint, OrderCross, PartialMatched,
@@ -146,6 +158,7 @@ pub use selection::{
     Boltzmann, ExponentialRank, LinearRank, Neighborhood, Random, Roulette, Selector,
     StochasticUniversal, Tournament, Truncation,
 };
+pub use survival::{FitnessSurvival, Survival};
 
 use rand::Rng;
 

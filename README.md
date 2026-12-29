@@ -25,7 +25,7 @@ let result = Evolver::random(64, |rng| Bits::random(24, rng), fitness, StdRng::s
     .select(Tournament::new(3))
     .cross(SinglePoint)
     .mutate(BitFlip)
-    .elitism(2)
+    .survive(FitnessSurvival::new(2))
     .max_generations(300)
     .run();
 
@@ -40,8 +40,8 @@ component of talgene takes a `rand` RNG.
 
 - A fluent builder that is also an iterator of generations, with
   composable termination conditions.
-- 28 built-in operators: 9 selection, 12 crossover, 7 mutation; plus
-  meta-operators that pick among several at random.
+- 29 built-in operators: 9 selection, 12 crossover, 7 mutation, 1
+  survival; plus meta-operators that pick among several at random.
 - Three encodings (`Bits`, `Permutation`, `Floats`) and small capability
   traits for custom genomes.
 - Generational, steady-state and island-model engines, plus native
@@ -141,7 +141,7 @@ let fitness = minimize(cost); // now maximizes -cost
 let result = Evolver::random(32, |rng| Floats::random_range(-1.0, 1.0, 4, rng), fitness, StdRng::seed_from_u64(7))
     .cross(Uniform)
     .mutate(Gaussian::new(0.1))
-    .elitism(1)
+    .survive(FitnessSurvival::new(1))
     .max_generations(100)
     .run();
 
@@ -163,7 +163,7 @@ reuse that value rather than re-evaluating it.
 
 ### Operators
 
-Three small traits cover everything that changes a population:
+Four small traits cover everything that changes a population:
 
 - `Selector` picks parents: by tournament (`Tournament`, the default),
   uniformly at random (`Random`), proportionally to fitness (`Roulette`,
@@ -178,6 +178,9 @@ Three small traits cover everything that changes a population:
   position swaps, shuffles and inversions (`Swap`, `Shuffle`, `Inversion`),
   continuous noise (`Gaussian`, `Polynomial`), or random-gene redraws
   (`Redraw`).
+- `Survival` decides which individuals reach the next generation: elite
+  carry-over (`FitnessSurvival`, the default) or, for vector objectives,
+  Pareto front preservation (`ParetoSurvival`).
 
 Operators are interchangeable values: the evolver stores them as trait
 objects, and the [operator module
@@ -200,14 +203,15 @@ top of this page shows the common shape:
 ```text
 Evolver::random(size, init, fitness, rng)   // builder …
     .select(..) .cross(..) .mutate(..)      // operators (all optional)
-    .elitism(k) .crossover_rate(p) .mutation_rate(p)
+    .survive(FitnessSurvival::new(k)) .crossover_rate(p) .mutation_rate(p)
     .max_generations(n) / .stop_on_fitness(t) / .stop_on_stagnation(k)
     .run()                                  // -> RunResult
 ```
 
 The defaults keep a bare builder search-ready: tournament selection of
-size 2 (a `ParetoTournament` of size 2 for vector objectives), one elite
-carried over each generation, and operator rates of `1.0`. Crossover and
+size 2 (a `ParetoTournament` of size 2 for vector objectives), survival
+that carries one elite each generation (`ParetoSurvival` preserving the
+front for vector objectives), and operator rates of `1.0`. Crossover and
 mutation are opt-in: without `.cross(..)`, offspring clone a single
 parent, and without `.mutate(..)`, no new genetic material ever enters
 the population, so configure at least a mutator for a run to search.
@@ -247,10 +251,13 @@ Any combination of conditions stops the run as soon as one fires:
 - `stop_on_fitness(target)`: the objective is reached.
 - `stop_on_stagnation(limit)`: no improvement for `limit` generations.
 - `stop_on_solution()` with `solution_when(pred)`: the answer you define.
-- `stop_when(StopWhen::new(..))`: any predicate over the generation.
+- `stop_when(StopWhen::new(..))`: any predicate over the generation
+  (`ParetoGeneration` for vector objectives).
 
 `run()` returns a `RunResult`: the best individual ever seen (`best()`),
 the number of generations and evaluations it took, and the elapsed time.
+A multi-objective run returns a `ParetoRunResult` instead: the same
+counters, plus the final Pareto front (`front()`).
 
 ## Performance notes
 
@@ -294,6 +301,7 @@ Two build-level knobs move the needle more than anything else:
   [`MultiObjectiveEvolver`](https://github.com/blackpastures/talgene-rs/blob/main/src/multiobjective.rs)
   carries a vector objective and preserves the Pareto front of
   non-dominated solutions instead of ranking by a single number.
+  Iterations yield `ParetoGeneration`s and `run` returns the final front.
 
 ## Examples
 

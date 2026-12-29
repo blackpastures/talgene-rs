@@ -22,7 +22,7 @@
 //!     .select(Tournament::new(3))
 //!     .cross(SinglePoint)
 //!     .mutate(BitFlip)
-//!     .elitism(2)
+//!     .survive(FitnessSurvival::new(2))
 //!     .max_generations(300)
 //!     .run();
 //!
@@ -36,17 +36,19 @@
 //! - [`Individual`] / [`Population`]: a genome paired with its cached
 //!   fitness. Fitness is computed once and never re-evaluated by selection
 //!   or comparisons.
-//! - [Operators](operators): [`Selector`], [`Crossover`] and [`Mutator`]
-//!   are small, object-safe traits; the built-in implementations cover
-//!   selection (tournament, roulette, rank, exponential-rank,
-//!   neighborhood, …), recombination (single/multi point, uniform,
-//!   half-uniform, cycle, prefix-order, order-based, arithmetic, blend,
-//!   SBX) and mutation (bit-flip, swap, shuffle, inversion, Gaussian,
-//!   polynomial, random redraw).
+//! - [Operators](operators): [`Selector`], [`Crossover`], [`Mutator`] and
+//!   [`Survival`] are small, object-safe traits; the built-in
+//!   implementations cover selection (tournament, roulette, rank,
+//!   exponential-rank, neighborhood, …), recombination (single/multi
+//!   point, uniform, half-uniform, cycle, prefix-order, order-based,
+//!   arithmetic, blend, SBX), mutation (bit-flip, swap, shuffle,
+//!   inversion, Gaussian, polynomial, random redraw) and survival (elite
+//!   carry-over).
 //! - [`Evolver`]: a fluent builder and an [`Iterator`] of
 //!   [`Generation`]s, with composable termination [`StopCondition`]s.
 //!   Out of the box it selects parents by tournament (size 2) and keeps
-//!   one elite, so even a bare builder applies fitness pressure.
+//!   one elite via [`FitnessSurvival`], so even a bare builder applies
+//!   fitness pressure.
 //! - [`SteadyStateEvolver`]: the steady-state engine, breeding one small
 //!   family per step and replacing only the worst members of the
 //!   population instead of whole generations.
@@ -68,8 +70,10 @@
 //!   objectives genuinely conflict, carry a vector objective
 //!   (`Individual<G, Vec<f64>>`) and let [`MultiObjectiveEvolver`] preserve the
 //!   Pareto front instead of scalarizing, with [`ParetoTournament`] and
-//!   [`FrontSelector`] selectors plus [`dominates`](multiobjective::dominates) /
-//!   [`pareto_front`](multiobjective::pareto_front) utilities.
+//!   [`FrontSelector`] selectors, [`ParetoSurvival`] front preservation and
+//!   [`dominates`](multiobjective::dominates) /
+//!   [`pareto_front`](multiobjective::pareto_front) utilities. Iterations
+//!   yield [`ParetoGeneration`]s and `run` returns a [`ParetoRunResult`].
 //!
 //! ## Encodings
 //!
@@ -130,8 +134,9 @@ pub mod steady_state;
 pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::evolve::{
-    Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement, RunResult,
-    SolutionFound, StopCondition, StopWhen,
+    Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
+    ParetoGeneration, ParetoRunResult, ParetoStopCondition, RunResult, SolutionFound,
+    StopCondition, StopWhen,
 };
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
@@ -139,13 +144,15 @@ pub use crate::island::{
     Clockwise, FullyConnected, Hypercube, IslandView, Islands, MetaMigration, Migrator,
     RandomAssignment, RandomGraph, Star,
 };
-pub use crate::multiobjective::{FrontSelector, MultiObjectiveEvolver, ParetoTournament};
+pub use crate::multiobjective::{
+    FrontSelector, MultiObjectiveEvolver, ParetoSurvival, ParetoTournament,
+};
 pub use crate::operators::{
-    Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
-    HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint,
-    Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased, PrefixOrder,
-    Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal,
-    Swap, Tournament, Truncation, Uniform,
+    Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
+    Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
+    MultiPoint, Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased,
+    PrefixOrder, Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
+    StochasticUniversal, Survival, Swap, Tournament, Truncation, Uniform,
 };
 pub use crate::steady_state::SteadyStateEvolver;
 
@@ -167,7 +174,7 @@ pub use crate::steady_state::SteadyStateEvolver;
 /// let result = Evolver::random(32, |rng| Floats::random_range(-1.0, 1.0, 4, rng), fitness, rng)
 ///     .cross(Uniform)
 ///     .mutate(Gaussian::new(0.1))
-///     .elitism(1)
+///     .survive(FitnessSurvival::new(1))
 ///     .max_generations(100)
 ///     .run();
 ///
@@ -193,7 +200,8 @@ pub mod prelude {
     pub use crate::encoding::{Bits, Floats, Permutation};
     pub use crate::evolve::{
         Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
-        RunResult, SolutionFound, StopCondition, StopWhen,
+        ParetoGeneration, ParetoRunResult, ParetoStopCondition, RunResult, SolutionFound,
+        StopCondition, StopWhen,
     };
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
@@ -202,13 +210,15 @@ pub mod prelude {
         RandomAssignment, RandomGraph, Star,
     };
     pub use crate::minimize;
-    pub use crate::multiobjective::{FrontSelector, MultiObjectiveEvolver, ParetoTournament};
+    pub use crate::multiobjective::{
+        FrontSelector, MultiObjectiveEvolver, ParetoSurvival, ParetoTournament,
+    };
     pub use crate::operators::{
-        Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, Gaussian,
-        HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector, MultiPoint,
-        Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased, PrefixOrder,
-        Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
-        StochasticUniversal, Swap, Tournament, Truncation, Uniform,
+        Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
+        Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
+        MultiPoint, Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased,
+        PrefixOrder, Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
+        StochasticUniversal, Survival, Swap, Tournament, Truncation, Uniform,
     };
     pub use crate::steady_state::SteadyStateEvolver;
     pub use rand::rngs::StdRng;

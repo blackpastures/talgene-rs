@@ -73,7 +73,7 @@ fn small_instance_reaches_the_optimum() {
     .select(Tournament::new(3))
     .cross(SinglePoint)
     .mutate(BitFlip)
-    .elitism(2)
+    .survive(FitnessSurvival::new(2))
     .max_generations(200)
     .run();
 
@@ -107,7 +107,7 @@ fn medium_instance_gets_near_optimal() {
     .select(Tournament::new(4))
     .cross(MultiPoint::new(2))
     .mutate(BitFlip)
-    .elitism(3)
+    .survive(FitnessSurvival::new(3))
     .max_generations(400)
     .run();
 
@@ -148,7 +148,7 @@ fn permutation_encoding_runs_through_the_same_api() {
     .select(Tournament::new(3))
     .cross(OrderCross)
     .mutate(Swap)
-    .elitism(2)
+    .survive(FitnessSurvival::new(2))
     .max_generations(200)
     .run();
 

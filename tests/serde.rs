@@ -93,7 +93,7 @@ fn mid_run_save_and_resume() {
     // Elitism guarantees the restored best individual survives every
     // generation, so the resumed run can only improve on it.
     let resumed = Evolver::new(restored, fitness, StdRng::seed_from_u64(99))
-        .elitism(2)
+        .survive(FitnessSurvival::new(2))
         .max_generations(200);
     let result = resumed.run();
     assert!(*result.best().objective() >= best_before);
