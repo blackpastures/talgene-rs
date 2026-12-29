@@ -54,9 +54,10 @@ cargo run --example onemax        # CI example smoke test
 - `src/encoding/`: built-in genomes: `Bits`, `Permutation`, `Floats`.
 - `src/individual.rs`: `Individual`/`Population`; fitness is cached and
   evaluated once per individual.
-- `src/operators/`: `selection.rs`, `crossover.rs`, `mutation.rs`;
-  meta-operators (`MetaSelector`/`MetaCrossover`/`MetaMutation`) and
-  shared helpers live in `mod.rs`.
+- `src/operators/`: `selection.rs`, `crossover.rs`, `mutation.rs`,
+  `survival.rs`; `meta.rs` holds the meta-operators
+  (`MetaSelector`/`MetaCrossover`/`MetaMutation`); shared helpers live
+  in `mod.rs`.
 - `src/evolve.rs`: `Evolver` (fluent builder and `Iterator` of
   generations) plus stop conditions and `RunResult`.
 - `src/steady_state.rs`, `src/island.rs`, `src/multiobjective.rs`,
