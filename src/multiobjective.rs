@@ -1,5 +1,5 @@
 //! Native multi-objective evolution: Pareto dominance, front utilities,
-//! Pareto selectors, and the [`MultiObjectiveEvolver`] alias.
+//! Pareto selectors, and the [`MultiObjectiveEvolver`] engine.
 //!
 //! Talgene represents several objectives with the generalized
 //! [`Individual`]/[`Population`] types: pass a vector objective type (here
@@ -7,10 +7,9 @@
 //! crossover and mutation operators keep working; they are fitness-agnostic.
 //! Ranking, on the other hand, is inherently different: instead of one scalar
 //! fitness there is Pareto dominance. This module provides the Pareto
-//! machinery and the [`MultiObjectiveEvolver`] alias, which specializes the
-//! [`Evolver`] engine to `O = Vec<f64>`: the engine
-//! internals dispatch on the objective type (selection by dominance, Pareto
-//! front survival); there is no separate multi-objective engine.
+//! machinery and [`MultiObjectiveEvolver`], the multi-objective engine: the
+//! same builders and iteration as the scalar [`Evolver`](crate::Evolver),
+//! with selection by dominance and Pareto front survival.
 //!
 //! # Quick start
 //!
@@ -47,7 +46,7 @@
 //! [`dominates`], [`pareto_front_indices`], [`pareto_front`] and
 //! [`pareto_front_of`] implement the standard maximization convention (an
 //! objective value is better when larger, the same convention as the scalar
-//! [`Evolver`], so negate minimization objectives with
+//! [`Evolver`](crate::Evolver), so negate minimization objectives with
 //! [`minimize`](crate::minimize) per component).
 //!
 //! # Selectors
@@ -77,7 +76,6 @@
 
 use rand::Rng;
 
-use crate::evolve::Evolver;
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
 use crate::operators::{Selector, Survival};
@@ -202,10 +200,9 @@ pub fn pareto_front_of<G: Genome>(population: &Population<G, Vec<f64>>) -> Vec<u
     pareto_front_of_pool(population.iter())
 }
 
-/// Pareto front of an iterable of individuals (maximization convention). The
-/// single extraction path shared by [`pareto_front_of`] and the vector
-/// `Objective` dispatch (survival and generation finalization in
-/// [`Evolver`]).
+/// Pareto front of an iterable of individuals (maximization convention).
+/// The single extraction path shared by [`pareto_front_of`] and
+/// [`ParetoSurvival`].
 pub(crate) fn pareto_front_of_pool<'a, G: Genome>(
     pool: impl Iterator<Item = &'a Individual<G, Vec<f64>>>,
 ) -> Vec<usize> {
@@ -425,17 +422,10 @@ impl<G: Genome, R: Rng> Survival<G, R, Vec<f64>> for ParetoSurvival {
     }
 }
 
-/// Multi-objective evolution: the [`Evolver`] engine
-/// specialized to vector objectives.
-///
-/// `G` is the genome, `F` the vector objective (`Fn(&G) -> Vec<f64>`, every
-/// component maximized), `R` the random number generator. The engine is the
-/// very same [`Evolver`]: same builders, same
-/// iteration, same `run`, with the objective-kind behavior selected for
-/// `Vec<f64>`. Selection defaults to [`ParetoTournament`] of size 2, and
-/// survivor selection defaults to [`ParetoSurvival`], which preserves the
-/// Pareto front of parents and offspring instead of the top-`n` by fitness.
-pub type MultiObjectiveEvolver<G, F, R> = Evolver<G, F, R, Vec<f64>>;
+// The multi-objective engine lives next to the scalar one in `evolve`
+// (both are thin wrappers around the same shared engine core); this
+// re-export keeps it in the multi-objective namespace.
+pub use crate::evolve::MultiObjectiveEvolver;
 
 #[cfg(test)]
 mod tests {
