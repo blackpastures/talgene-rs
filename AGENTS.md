@@ -60,7 +60,9 @@ cargo run --example onemax        # CI example smoke test
   in `mod.rs`.
 - `src/evolve.rs`: `Evolver` (fluent builder and `Iterator` of
   generations) plus stop conditions and `RunResult`.
-- `src/steady_state.rs`, `src/island.rs`, `src/multiobjective.rs`,
+- `src/island/`: `engine.rs` (the `Islands` engine) and `migration.rs`
+  (`Migrator`, the topologies, `MetaMigration`).
+- `src/steady_state.rs`, `src/multiobjective.rs`,
   `src/converge.rs` (adaptive rates), `src/scalarize.rs`,
   `src/minimize.rs`: alternative engines and helpers.
 - Unit tests live in-module; `tests/` are end-to-end tests that use only

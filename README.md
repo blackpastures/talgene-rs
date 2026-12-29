@@ -285,7 +285,7 @@ Two build-level knobs move the needle more than anything else:
   of the population, instead of whole generations. Its builder, operators
   and termination conditions mirror `Evolver`'s, so switching between the
   two is usually a one-word change.
-- Island model: [`Islands`](https://github.com/blackpastures/talgene-rs/blob/main/src/island.rs)
+- Island model: [`Islands`](https://github.com/blackpastures/talgene-rs/blob/main/src/island/engine.rs)
   evolves independent populations in lockstep and periodically exchanges
   their best individuals through a `Migrator`: ring, star, fully
   connected, hypercube, random graph, random assignment, or your own.
