@@ -298,7 +298,7 @@ Two build-level knobs move the needle more than anything else:
   one fitness with [`talgene::scalarize`](https://github.com/blackpastures/talgene-rs/blob/main/src/scalarize.rs)
   (`weighted_sum`, `WeightedSum`, `penalize`) and run the ordinary evolver.
 - Multi-objective evolution: when the objectives genuinely conflict,
-  [`MultiObjectiveEvolver`](https://github.com/blackpastures/talgene-rs/blob/main/src/multiobjective.rs)
+  [`MultiObjectiveEvolver`](https://github.com/blackpastures/talgene-rs/blob/main/src/multiobjective/engine.rs)
   carries a vector objective and preserves the Pareto front of
   non-dominated solutions instead of ranking by a single number.
   Iterations yield `ParetoGeneration`s and `run` returns the final front.

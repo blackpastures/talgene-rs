@@ -1,8 +1,8 @@
 //! The evolution engine: [`Generation`] and [`ParetoGeneration`]
 //! snapshots, composable termination conditions ([`StopCondition`],
-//! [`ParetoStopCondition`]), and the [`Evolver`] and
-//! [`MultiObjectiveEvolver`] builder/iterators for scalar and vector
-//! objectives.
+//! [`ParetoStopCondition`]), and the [`Evolver`] builder/iterator for
+//! scalar objectives; the vector-objective counterpart lives in
+//! [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver).
 //!
 //! # The evolver as an iterator
 //!
@@ -34,7 +34,8 @@
 //! # Design notes
 //!
 //! Scalar and multi-objective search live in two engines, [`Evolver`] and
-//! [`MultiObjectiveEvolver`], because the two objective kinds summarize a
+//! [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver),
+//! because the two objective kinds summarize a
 //! run differently: scalar search tracks a best-ever individual and a
 //! stagnation counter, vector search tracks a Pareto front and has no
 //! total order to rank by. The engines share the breeding mechanics in a
@@ -45,8 +46,9 @@
 //! The split extends to the types a run produces. Scalar iterations yield
 //! [`Generation`]s and [`Evolver::run`] a [`RunResult`] owning the best
 //! individual; multi-objective iterations yield [`ParetoGeneration`]s
-//! carrying the front, and [`MultiObjectiveEvolver::run`] a
-//! [`ParetoRunResult`] owning the final front. Termination follows the
+//! carrying the front, and
+//! [`MultiObjectiveEvolver::run`](crate::multiobjective::MultiObjectiveEvolver::run)
+//! a [`ParetoRunResult`] owning the final front. Termination follows the
 //! same pattern: [`StopCondition`] and [`ParetoStopCondition`] are
 //! separate traits, and the kind-agnostic conditions ([`MaxGenerations`],
 //! [`MaxEvaluations`], [`SolutionFound`], [`StopWhen`]) implement both,
@@ -58,10 +60,14 @@ mod generation;
 mod result;
 mod stop;
 
-pub use engine::{Evolver, MultiObjectiveEvolver};
+pub use engine::Evolver;
 pub use generation::{Generation, ParetoGeneration};
 pub use result::{ParetoRunResult, RunResult};
 pub use stop::{
     FitnessTarget, MaxEvaluations, MaxGenerations, NoImprovement, ParetoStopCondition,
     SolutionFound, StopCondition, StopWhen,
 };
+
+// Crate-internal: the multi-objective engine builds on the shared core
+// and expands the same builder macro.
+pub(crate) use engine::{EngineCore, engine_api};

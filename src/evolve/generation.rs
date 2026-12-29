@@ -116,11 +116,11 @@ impl<G: Genome> Generation<G> {
 /// A snapshot of one generation of multi-objective evolution.
 ///
 /// Yielded by the
-/// [`MultiObjectiveEvolver`](crate::evolve::MultiObjectiveEvolver)
+/// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver)
 /// iterator. Carries the full population plus run-level context: the
 /// indices of the individuals on the Pareto front, the number of fitness
 /// evaluations spent so far and whether any individual satisfied the
-/// [`solution_when`](crate::evolve::MultiObjectiveEvolver::solution_when)
+/// [`solution_when`](crate::multiobjective::MultiObjectiveEvolver::solution_when)
 /// predicate. Scalar search yields [`Generation`]s instead.
 #[derive(Clone, Debug)]
 pub struct ParetoGeneration<G: Genome> {
@@ -178,7 +178,7 @@ impl<G: Genome> ParetoGeneration<G> {
     /// Objective evaluations the engine had spent when this generation was
     /// produced (offspring only; the initial population is evaluated by the
     /// caller or by
-    /// [`MultiObjectiveEvolver::random`](crate::evolve::MultiObjectiveEvolver::random)
+    /// [`MultiObjectiveEvolver::random`](crate::multiobjective::MultiObjectiveEvolver::random)
     /// and is not counted.
     #[must_use]
     pub const fn evaluations(&self) -> usize {
@@ -186,7 +186,7 @@ impl<G: Genome> ParetoGeneration<G> {
     }
 
     /// Whether at least one individual of this generation satisfied the
-    /// [`solution_when`](crate::evolve::MultiObjectiveEvolver::solution_when)
+    /// [`solution_when`](crate::multiobjective::MultiObjectiveEvolver::solution_when)
     /// predicate.
     #[must_use]
     pub const fn has_solution(&self) -> bool {

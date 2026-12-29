@@ -88,7 +88,7 @@ impl<G: Genome> RunResult<G> {
 }
 
 /// The outcome of a completed multi-objective run
-/// ([`MultiObjectiveEvolver::run`](crate::evolve::MultiObjectiveEvolver::run)).
+/// ([`MultiObjectiveEvolver::run`](crate::multiobjective::MultiObjectiveEvolver::run)).
 ///
 /// Carries the last generation, the final Pareto front
 /// ([`front`](Self::front)), the generation count, the objective

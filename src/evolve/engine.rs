@@ -1,6 +1,8 @@
-//! The evolution engines: [`Evolver`] for scalar objectives,
-//! [`MultiObjectiveEvolver`] for vector objectives, built on the shared
-//! [`EngineCore`] mechanics.
+//! The evolution engines: [`Evolver`] for scalar objectives, built on
+//! the shared [`EngineCore`] mechanics. The vector-objective
+//! counterpart,
+//! [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver),
+//! lives in the multi-objective module.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -9,18 +11,16 @@ use rand::Rng;
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::multiobjective::{ParetoSurvival, ParetoTournament, pareto_front_of};
 use crate::operators::{Crossover, FitnessSurvival, Mutator, Selector, Survival, Tournament};
 
-use super::generation::{Generation, ParetoGeneration};
-use super::result::{ParetoRunResult, RunResult};
+use super::generation::Generation;
+use super::result::RunResult;
 use super::stop::{
-    FitnessTarget, MaxEvaluations, MaxGenerations, NoImprovement, ParetoStopCondition,
-    SolutionFound, StopCondition,
+    FitnessTarget, MaxEvaluations, MaxGenerations, NoImprovement, SolutionFound, StopCondition,
 };
 
 /// The engine mechanics shared by [`Evolver`] and
-/// [`MultiObjectiveEvolver`](MultiObjectiveEvolver).
+/// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver).
 ///
 /// Holds everything that does not depend on the objective kind: the
 /// population, the operators and their rates, the repair and solution
@@ -28,29 +28,29 @@ use super::stop::{
 /// (the termination conditions, plus best-ever and stagnation tracking
 /// for scalar search), breeds and evaluates through the core, and hands
 /// the finished population to its own generation constructor.
-struct EngineCore<G: Genome, F, R: Rng, O> {
+pub(crate) struct EngineCore<G: Genome, F, R: Rng, O> {
     // Shared with each handed-out `Generation`: producing a generation
     // costs a refcount bump instead of a deep clone of the population.
-    population: Arc<Population<G, O>>,
-    objective: F,
-    rng: R,
-    selector: Box<dyn Selector<G, R, O> + Send + Sync>,
-    crossover: Option<Box<dyn Crossover<G, R> + Send + Sync>>,
-    mutation: Option<Box<dyn Mutator<G, R> + Send + Sync>>,
-    survival: Box<dyn Survival<G, R, O> + Send + Sync>,
-    crossover_rate: f64,
-    mutation_rate: f64,
+    pub(crate) population: Arc<Population<G, O>>,
+    pub(crate) objective: F,
+    pub(crate) rng: R,
+    pub(crate) selector: Box<dyn Selector<G, R, O> + Send + Sync>,
+    pub(crate) crossover: Option<Box<dyn Crossover<G, R> + Send + Sync>>,
+    pub(crate) mutation: Option<Box<dyn Mutator<G, R> + Send + Sync>>,
+    pub(crate) survival: Box<dyn Survival<G, R, O> + Send + Sync>,
+    pub(crate) crossover_rate: f64,
+    pub(crate) mutation_rate: f64,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
-    solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
+    pub(crate) solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed repair hook; see `repair`
-    repair: Option<Box<dyn Fn(&mut G) + Send + Sync>>,
+    pub(crate) repair: Option<Box<dyn Fn(&mut G) + Send + Sync>>,
     // One-shot flag: set by `repair`, consumed by the first generation
     // call, which repairs and re-evaluates the seed population.
-    repair_pending: bool,
-    evaluations: usize,
-    index: usize,
-    finished: bool,
-    started: Instant,
+    pub(crate) repair_pending: bool,
+    pub(crate) evaluations: usize,
+    pub(crate) index: usize,
+    pub(crate) finished: bool,
+    pub(crate) started: Instant,
 }
 
 impl<G: Genome, F, R: Rng, O> EngineCore<G, F, R, O> {
@@ -119,7 +119,7 @@ impl<G: Genome, F, R: Rng, O> EngineCore<G, F, R, O> {
 
     /// Whether any individual of `population` satisfies the
     /// `solution_when` predicate.
-    fn has_solution(&self, population: &Population<G, O>) -> bool {
+    pub(crate) fn has_solution(&self, population: &Population<G, O>) -> bool {
         self.solution_when
             .as_ref()
             .is_some_and(|pred| population.iter().any(|ind| pred(ind.genome())))
@@ -181,7 +181,7 @@ where
     /// when a repair hook is configured and the seeds have not been
     /// repaired yet. Idempotent: the one-shot flag makes later calls
     /// no-ops.
-    fn repair_seeds_if_pending(&mut self) {
+    pub(crate) fn repair_seeds_if_pending(&mut self) {
         if self.repair_pending {
             self.repair_seeds();
         }
@@ -195,7 +195,7 @@ where
 {
     /// Breed, evaluate and survive one generation, evaluating the offspring
     /// serially.
-    fn next_population(&mut self) -> Arc<Population<G, O>> {
+    pub(crate) fn next_population(&mut self) -> Arc<Population<G, O>> {
         let genomes = self.breed_genomes();
         self.evaluations += genomes.len();
         let evaluated: Vec<Individual<G, O>> = genomes
@@ -214,7 +214,7 @@ where
 {
     /// Breed and survive one generation, evaluating the offspring genomes
     /// in parallel with rayon.
-    fn next_population(&mut self) -> Arc<Population<G, O>> {
+    pub(crate) fn next_population(&mut self) -> Arc<Population<G, O>> {
         let genomes = self.breed_genomes();
         self.evaluations += genomes.len();
         let evaluated: Vec<Individual<G, O>> = {
@@ -230,8 +230,10 @@ where
 
 /// The fluent configuration shared by the two evolution engines.
 ///
-/// [`Evolver`] (scalar objectives) and [`MultiObjectiveEvolver`] (vector
-/// objectives) expose the same builder: every method below configures the
+/// [`Evolver`] (scalar objectives) and
+/// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver)
+/// (vector objectives) expose the same builder: every method below
+/// configures the
 /// shared [`EngineCore`] and is objective-kind agnostic, so it is written
 /// once here and expanded into both engines instead of being duplicated.
 /// The engine-specific parts (the constructors' defaults, the objective
@@ -240,8 +242,9 @@ where
 macro_rules! engine_api {
     ($engine:ident, $objective:ty) => {
         impl<G: Genome, F, R: Rng> $engine<G, F, R> {
-            /// Set the selection operator (default: [`Tournament`] of size 2
-            /// for scalar objectives;
+            /// Set the selection operator
+            /// (default: [`Tournament`](crate::operators::Tournament) of
+            /// size 2 for scalar objectives;
             /// [`ParetoTournament`](crate::multiobjective::ParetoTournament)
             /// of size 2 for vector objectives).
             #[must_use]
@@ -277,9 +280,10 @@ macro_rules! engine_api {
 
             /// Set the survival operator, which decides how the next
             /// generation is formed from the parents and the offspring
-            /// (default: [`FitnessSurvival`] carrying one elite for scalar
-            /// objectives, [`ParetoSurvival`] preserving the front for
-            /// vector objectives).
+            /// (default: [`FitnessSurvival`](crate::operators::FitnessSurvival)
+            /// carrying one elite for scalar objectives,
+            /// [`ParetoSurvival`](crate::multiobjective::ParetoSurvival)
+            /// preserving the front for vector objectives).
             #[must_use]
             pub fn survive<S>(mut self, survival: S) -> Self
             where
@@ -376,7 +380,8 @@ macro_rules! engine_api {
             }
 
             /// Mark individuals satisfying `pred` as solutions: generations
-            /// containing at least one report [`Generation::has_solution`]
+            /// containing at least one report
+            /// [`Generation::has_solution`](crate::evolve::Generation::has_solution)
             /// `true`, and [`stop_on_solution`](Self::stop_on_solution) then
             /// stops the run.
             #[must_use]
@@ -470,13 +475,19 @@ macro_rules! engine_api {
     };
 }
 
+// The multi-objective engine (multiobjective module) expands the same
+// builder surface onto its engine.
+pub(crate) use engine_api;
+
 /// The genetic algorithm engine: a fluent builder and an iterator of
 /// [`Generation`]s.
 ///
 /// `G` is the genome, `F` the fitness function (`Fn(&G) -> f64`, higher is
 /// better) and `R` the random number generator. For genuinely conflicting
-/// objectives use [`MultiObjectiveEvolver`], which selects by dominance and
-/// preserves the Pareto front instead of ranking by one number.
+/// objectives use
+/// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver),
+/// which selects by dominance and preserves the Pareto front instead of
+/// ranking by one number.
 ///
 /// Build with [`Evolver::new`] or [`Evolver::random`], configure with the
 /// consuming builder methods ([`Evolver::cross`], [`Evolver::mutate`],
@@ -774,282 +785,6 @@ where
     }
 }
 
-/// Multi-objective evolution: a fluent builder and an iterator of
-/// [`Generation`]s over vector objectives.
-///
-/// `G` is the genome, `F` the vector objective (`Fn(&G) -> Vec<f64>`,
-/// every component maximized) and `R` the random number generator. This is
-/// the multi-objective counterpart of [`Evolver`]: the same builders, the
-/// same iteration, the same `run`, but selection and survivor selection
-/// work by Pareto dominance instead of a single fitness number.
-///
-/// Build with [`MultiObjectiveEvolver::new`] or
-/// [`MultiObjectiveEvolver::random`], configure with the consuming builder
-/// methods [`Evolver`] offers, then either iterate generations or call
-/// [`MultiObjectiveEvolver::run`].
-///
-/// # Defaults
-///
-/// - Selection: [`ParetoTournament`] of size 2.
-/// - Survival: [`ParetoSurvival`] preserving the Pareto front of parents
-///   and offspring (`front_elitism` on).
-/// - No crossover / no mutation until configured. Without a mutation
-///   operator, no new genetic material ever enters the population:
-///   offspring only clone or recombine existing genomes, so configure
-///   at least [`MultiObjectiveEvolver::mutate`] for a run to search.
-/// - `crossover_rate` / `mutation_rate`: `1.0` (operators fire whenever
-///   configured).
-/// - Termination: none; an evolver without a condition runs forever. Add
-///   one with [`MultiObjectiveEvolver::max_generations`],
-///   [`MultiObjectiveEvolver::stop_on_solution`] or
-///   [`MultiObjectiveEvolver::stop_when`].
-pub struct MultiObjectiveEvolver<G: Genome, F, R: Rng> {
-    core: EngineCore<G, F, R, Vec<f64>>,
-    conditions: Vec<Box<dyn ParetoStopCondition<G> + Send + Sync>>,
-}
-
-impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R> {
-    /// Create an evolver over an already-evaluated population.
-    ///
-    /// Panics (via [`Population::new`]) if the population is empty.
-    pub fn new(population: Population<G, Vec<f64>>, objective: F, rng: R) -> Self {
-        Self {
-            core: EngineCore {
-                population: Arc::new(population),
-                objective,
-                rng,
-                selector: Box::new(ParetoTournament::new(2)),
-                crossover: None,
-                mutation: None,
-                survival: Box::new(ParetoSurvival::new(true)),
-                crossover_rate: 1.0,
-                mutation_rate: 1.0,
-                solution_when: None,
-                repair: None,
-                repair_pending: false,
-                evaluations: 0,
-                index: 0,
-                finished: false,
-                started: Instant::now(),
-            },
-            conditions: Vec::new(),
-        }
-    }
-
-    /// Add a termination condition. The run stops as soon as any condition
-    /// fires.
-    ///
-    /// Any [`ParetoStopCondition`] works, including a
-    /// [`StopWhen`](crate::evolve::StopWhen) closure over Pareto
-    /// generations:
-    ///
-    /// ```
-    /// use talgene::multiobjective::MultiObjectiveEvolver;
-    /// use talgene::prelude::*;
-    /// use rand::rngs::StdRng;
-    /// use rand::SeedableRng;
-    ///
-    /// let objectives = |g: &Bits| vec![g.count_ones() as f64];
-    /// let mut evolver = MultiObjectiveEvolver::random(
-    ///     16,
-    ///     |rng| Bits::random(8, rng),
-    ///     objectives,
-    ///     StdRng::seed_from_u64(0),
-    /// )
-    /// .stop_when(StopWhen::new(|generation: &ParetoGeneration<Bits>| {
-    ///     generation.front_size() >= 1
-    /// }));
-    /// assert!(evolver.next().is_some());
-    /// ```
-    #[must_use]
-    pub fn stop_when<C>(mut self, condition: C) -> Self
-    where
-        C: ParetoStopCondition<G> + Send + Sync + 'static,
-    {
-        self.conditions.push(Box::new(condition));
-        self
-    }
-}
-
-engine_api!(MultiObjectiveEvolver, Vec<f64>);
-
-impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R>
-where
-    F: Fn(&G) -> Vec<f64>,
-{
-    /// Create an evolver over a fresh random population of `size`
-    /// individuals drawn by `init` and evaluated with `objective`.
-    pub fn random<I>(size: usize, init: I, objective: F, mut rng: R) -> Self
-    where
-        I: Fn(&mut R) -> G,
-    {
-        let population = Population::random(size, init, &objective, &mut rng);
-        Self::new(population, objective, rng)
-    }
-
-    /// Consume a finished population into a [`ParetoGeneration`], computing
-    /// the Pareto front and checking termination conditions. Vector
-    /// objectives have no best-ever tracking: there is no total order to
-    /// track.
-    fn finish_generation(
-        &mut self,
-        population: Arc<Population<G, Vec<f64>>>,
-    ) -> ParetoGeneration<G> {
-        let has_solution = self.core.has_solution(&population);
-        let front = pareto_front_of(&population);
-        let generation = ParetoGeneration::new(
-            self.core.index,
-            population,
-            front,
-            self.core.evaluations,
-            has_solution,
-        );
-        self.core.index += 1;
-        self.check_finished(&generation);
-        generation
-    }
-
-    /// Mark the run finished as soon as any termination condition fires on
-    /// `generation`.
-    fn check_finished(&mut self, generation: &ParetoGeneration<G>) {
-        if self.conditions.iter().any(|c| c.stop(generation)) {
-            self.core.finished = true;
-        }
-    }
-}
-
-#[cfg(not(feature = "rayon"))]
-impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R>
-where
-    F: Fn(&G) -> Vec<f64>,
-{
-    /// Produce the next generation, evaluating offspring serially.
-    pub(crate) fn make_generation(&mut self) -> ParetoGeneration<G> {
-        self.core.repair_seeds_if_pending();
-        if self.core.index == 0 {
-            // Share the starting population with the generation: the
-            // engine keeps its handle, no deep clone needed.
-            let population = Arc::clone(&self.core.population);
-            return self.finish_generation(population);
-        }
-        let population = self.core.next_population();
-        self.finish_generation(population)
-    }
-
-    /// Run the multi-objective evolution to completion and return the
-    /// result.
-    ///
-    /// Iterates until a condition fires. The result carries the last
-    /// generation, the final Pareto front, the generation count, the
-    /// objective evaluations spent and the wall-clock duration.
-    ///
-    /// # Panics
-    ///
-    /// Never panics on its own, but loops forever if no termination
-    /// condition was configured.
-    pub fn run(mut self) -> ParetoRunResult<G> {
-        let started = self.core.started;
-        let mut last: Option<ParetoGeneration<G>> = None;
-        while !self.core.finished {
-            last = Some(self.make_generation());
-        }
-        let generation = last.expect("an evolver always yields its initial generation");
-        let front: Vec<Individual<G, Vec<f64>>> = generation
-            .front_individuals()
-            .into_iter()
-            .cloned()
-            .collect();
-        ParetoRunResult::new(
-            generation,
-            front,
-            self.core.index,
-            self.core.evaluations,
-            started.elapsed(),
-        )
-    }
-}
-
-#[cfg(not(feature = "rayon"))]
-impl<G: Genome, F, R: Rng> Iterator for MultiObjectiveEvolver<G, F, R>
-where
-    F: Fn(&G) -> Vec<f64>,
-{
-    type Item = ParetoGeneration<G>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.core.finished {
-            return None;
-        }
-        Some(self.make_generation())
-    }
-}
-
-#[cfg(feature = "rayon")]
-impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R>
-where
-    F: Fn(&G) -> Vec<f64> + Sync,
-{
-    /// Produce the next generation, evaluating offspring genomes in
-    /// parallel with rayon.
-    pub(crate) fn make_generation(&mut self) -> ParetoGeneration<G> {
-        self.core.repair_seeds_if_pending();
-        if self.core.index == 0 {
-            // Share the starting population with the generation: the
-            // engine keeps its handle, no deep clone needed.
-            let population = Arc::clone(&self.core.population);
-            return self.finish_generation(population);
-        }
-        let population = self.core.next_population();
-        self.finish_generation(population)
-    }
-
-    /// Run the multi-objective evolution to completion and return the
-    /// result.
-    ///
-    /// Iterates until a condition fires, evaluating each generation's
-    /// offspring in parallel (requires the `rayon` feature and a `Sync`
-    /// objective function).
-    ///
-    /// # Panics
-    ///
-    /// Never panics on its own, but loops forever if no termination
-    /// condition was configured.
-    pub fn run(mut self) -> ParetoRunResult<G> {
-        let started = self.core.started;
-        let mut last: Option<ParetoGeneration<G>> = None;
-        while !self.core.finished {
-            last = Some(self.make_generation());
-        }
-        let generation = last.expect("an evolver always yields its initial generation");
-        let front: Vec<Individual<G, Vec<f64>>> = generation
-            .front_individuals()
-            .into_iter()
-            .cloned()
-            .collect();
-        ParetoRunResult::new(
-            generation,
-            front,
-            self.core.index,
-            self.core.evaluations,
-            started.elapsed(),
-        )
-    }
-}
-
-#[cfg(feature = "rayon")]
-impl<G: Genome, F, R: Rng> Iterator for MultiObjectiveEvolver<G, F, R>
-where
-    F: Fn(&G) -> Vec<f64> + Sync,
-{
-    type Item = ParetoGeneration<G>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.core.finished {
-            return None;
-        }
-        Some(self.make_generation())
-    }
-}
 #[cfg(test)]
 mod tests {
     // Tests use exactly representable values, so small index casts are

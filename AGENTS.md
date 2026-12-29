@@ -63,9 +63,12 @@ cargo run --example onemax        # CI example smoke test
   `stop.rs` (termination conditions); `mod.rs` is the facade.
 - `src/island/`: `engine.rs` (the `Islands` engine) and `migration.rs`
   (`Migrator`, the topologies, `MetaMigration`).
-- `src/steady_state.rs`, `src/multiobjective.rs`,
-  `src/converge.rs` (adaptive rates), `src/scalarize.rs`,
-  `src/minimize.rs`: alternative engines and helpers.
+- `src/multiobjective/`: `pareto.rs` (dominance and front utilities),
+  `operators.rs` (`ParetoTournament`, `FrontSelector`, `ParetoSurvival`),
+  `engine.rs` (`MultiObjectiveEvolver`); `mod.rs` is the facade.
+- `src/steady_state.rs`, `src/converge.rs` (adaptive rates),
+  `src/scalarize.rs`, `src/minimize.rs`: alternative engines and
+  helpers.
 - Unit tests live in-module; `tests/` are end-to-end tests that use only
   the public API.
 
