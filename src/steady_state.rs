@@ -337,7 +337,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     }
 
     /// Stop once the best fitness ever seen reaches `target` (a
-    /// maximization target; wrap with [`minimize`](crate::minimize) for
+    /// maximization target; wrap with [`minimize`](crate::minimize::minimize) for
     /// minimization problems).
     ///
     /// # Panics

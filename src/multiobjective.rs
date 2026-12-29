@@ -47,7 +47,7 @@
 //! [`pareto_front_of`] implement the standard maximization convention (an
 //! objective value is better when larger, the same convention as the scalar
 //! [`Evolver`](crate::Evolver), so negate minimization objectives with
-//! [`minimize`](crate::minimize) per component).
+//! [`minimize`](crate::minimize::minimize) per component).
 //!
 //! # Selectors
 //!

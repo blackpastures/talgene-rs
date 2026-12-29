@@ -58,7 +58,7 @@ use std::fmt;
 /// `fitness(g) = Σᵢ weights[i] · objectives[i](g)`. Objectives follow
 /// talgene's maximize convention: a larger objective value should mean a
 /// better genome. To fold in a minimization objective, negate it first (see
-/// [`minimize`](crate::minimize)) or give its weight a sign that reflects the
+/// [`minimize`](crate::minimize::minimize)) or give its weight a sign that reflects the
 /// trade-off.
 ///
 /// `objectives` and `weights` are paired by index, so they must have the same

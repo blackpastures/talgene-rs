@@ -18,7 +18,7 @@ use crate::genome::Genome;
 /// function.
 ///
 /// For the scalar case (`O = f64`) higher is always better (for minimization
-/// problems, negate the objective, see [`crate::minimize`]), and [`Ord`] is
+/// problems, negate the objective, see [`crate::minimize::minimize`]), and [`Ord`] is
 /// derived from it (descending: the fittest sorts last in ascending order,
 /// i.e. `sort()` puts the best individual at the end). `NaN` objectives
 /// compare as equal. Vector objectives have no total order; use the Pareto

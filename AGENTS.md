@@ -48,7 +48,7 @@ cargo run --example onemax        # CI example smoke test
 
 ## Layout
 
-- `src/lib.rs`: crate docs, re-exports, `prelude`, `minimize`.
+- `src/lib.rs`: crate docs, re-exports, `prelude`.
 - `src/genome.rs`: `Genome` plus capability traits `Seq`, `BitGenome`,
   `Repairable` (opt-in random-gene redraws).
 - `src/encoding/`: built-in genomes: `Bits`, `Permutation`, `Floats`.
@@ -61,8 +61,8 @@ cargo run --example onemax        # CI example smoke test
 - `src/evolve.rs`: `Evolver` (fluent builder and `Iterator` of
   generations) plus stop conditions and `RunResult`.
 - `src/steady_state.rs`, `src/island.rs`, `src/multiobjective.rs`,
-  `src/converge.rs` (adaptive rates), `src/scalarize.rs`: alternative
-  engines and helpers.
+  `src/converge.rs` (adaptive rates), `src/scalarize.rs`,
+  `src/minimize.rs`: alternative engines and helpers.
 - Unit tests live in-module; `tests/` are end-to-end tests that use only
   the public API.
 

@@ -85,7 +85,7 @@
 //! ## Minimizing?
 //!
 //! Talgene always maximizes fitness. For minimization objectives, negate
-//! them with [`minimize`]:
+//! them with [`minimize`](crate::minimize::minimize):
 //!
 //! ```
 //! use talgene::prelude::*;
@@ -125,6 +125,7 @@ pub mod evolve;
 pub mod genome;
 pub mod individual;
 pub mod island;
+pub mod minimize;
 pub mod multiobjective;
 pub mod operators;
 mod sampling;
@@ -144,6 +145,7 @@ pub use crate::island::{
     Clockwise, FullyConnected, Hypercube, IslandView, Islands, MetaMigration, Migrator,
     RandomAssignment, RandomGraph, Star,
 };
+pub use crate::minimize::minimize;
 pub use crate::multiobjective::{
     FrontSelector, MultiObjectiveEvolver, ParetoSurvival, ParetoTournament,
 };
@@ -156,45 +158,11 @@ pub use crate::operators::{
 };
 pub use crate::steady_state::SteadyStateEvolver;
 
-/// Adapt a minimization objective into talgene's maximize convention.
-///
-/// Talgene always treats higher fitness as better. Wrap a cost function
-/// (lower is better) with [`minimize`] to negate it:
-///
-/// ```
-/// use talgene::prelude::*;
-/// use rand::rngs::StdRng;
-/// use rand::SeedableRng;
-///
-/// // Minimize the distance from the origin.
-/// let cost = |g: &Floats| g.genes().iter().map(|x| x * x).sum::<f64>();
-/// let fitness = minimize(cost); // maximizes -cost
-///
-/// let rng = StdRng::seed_from_u64(7);
-/// let result = Evolver::random(32, |rng| Floats::random_range(-1.0, 1.0, 4, rng), fitness, rng)
-///     .cross(Uniform)
-///     .mutate(Gaussian::new(0.1))
-///     .survive(FitnessSurvival::new(1))
-///     .max_generations(100)
-///     .run();
-///
-/// // Cost is non-negative, so the negated fitness is <= 0.
-/// assert!(*result.best().objective() <= 0.0);
-/// ```
-// The returned closure type already carries `#[must_use]`.
-pub fn minimize<G, F>(f: F) -> impl Fn(&G) -> f64
-where
-    G: Genome,
-    F: Fn(&G) -> f64,
-{
-    move |g: &G| -f(g)
-}
-
 /// The common imports for using talgene: `use talgene::prelude::*;`.
 ///
 /// Brings in the core types, every built-in operator and encoding, the
-/// [`minimize`] adapter, and the `rand` traits/types needed to seed an
-/// [`Evolver`].
+/// [`minimize`](crate::minimize::minimize) adapter, and the `rand`
+/// traits/types needed to seed an [`Evolver`].
 pub mod prelude {
     pub use crate::converge::{AdaptiveRates, average_hamming_distance};
     pub use crate::encoding::{Bits, Floats, Permutation};
@@ -209,7 +177,7 @@ pub mod prelude {
         Clockwise, FullyConnected, Hypercube, IslandView, Islands, MetaMigration, Migrator,
         RandomAssignment, RandomGraph, Star,
     };
-    pub use crate::minimize;
+    pub use crate::minimize::minimize;
     pub use crate::multiobjective::{
         FrontSelector, MultiObjectiveEvolver, ParetoSurvival, ParetoTournament,
     };
@@ -227,21 +195,6 @@ pub mod prelude {
 
 #[cfg(test)]
 mod tests {
-    // Tests use exactly representable values, so strict float comparison
-    // is intentional.
-    #![allow(clippy::float_cmp)]
-
-    use super::*;
-    use crate::encoding::Floats;
-
-    #[test]
-    fn minimize_negates_the_objective() {
-        let cost = |g: &Floats| g.genes().iter().map(|x| x * x).sum::<f64>();
-        let fitness = minimize(cost);
-        let g = Floats::new(vec![3.0, 4.0]); // cost 25
-        assert_eq!(fitness(&g), -25.0);
-    }
-
     #[test]
     fn prelude_exposes_core_types() {
         // Compile-time check that the prelude resolves the main API.
