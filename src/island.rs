@@ -502,7 +502,7 @@ pub struct Islands<G: Genome, F, R: Rng + SeedableRng> {
     migration_period: usize,
     /// Master RNG, kept for migration draws (the islands have their own).
     rng: R,
-    conditions: Vec<Box<dyn StopCondition<G, f64> + Send + Sync>>,
+    conditions: Vec<Box<dyn StopCondition<G> + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     best_ever: Option<Individual<G>>,
@@ -647,7 +647,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
     #[must_use]
     pub fn stop_when<C>(mut self, condition: C) -> Self
     where
-        C: StopCondition<G, f64> + Send + Sync + 'static,
+        C: StopCondition<G> + Send + Sync + 'static,
     {
         self.conditions.push(Box::new(condition));
         self
@@ -818,13 +818,7 @@ where
             .best_ever
             .expect("best_ever set with the first generation");
         let evaluations: usize = self.evolvers.iter().map(Evolver::evaluations).sum();
-        RunResult::new(
-            generation,
-            Some(best),
-            self.index,
-            evaluations,
-            started.elapsed(),
-        )
+        RunResult::new(generation, best, self.index, evaluations, started.elapsed())
     }
 }
 
@@ -889,13 +883,7 @@ where
             .best_ever
             .expect("best_ever set with the first generation");
         let evaluations: usize = self.evolvers.iter().map(Evolver::evaluations).sum();
-        RunResult::new(
-            generation,
-            Some(best),
-            self.index,
-            evaluations,
-            started.elapsed(),
-        )
+        RunResult::new(generation, best, self.index, evaluations, started.elapsed())
     }
 }
 

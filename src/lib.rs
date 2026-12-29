@@ -130,8 +130,9 @@ pub mod steady_state;
 pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::evolve::{
-    Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement, RunResult,
-    SolutionFound, StopCondition, StopWhen,
+    Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
+    ParetoGeneration, ParetoRunResult, ParetoStopCondition, RunResult, SolutionFound,
+    StopCondition, StopWhen,
 };
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
@@ -195,7 +196,8 @@ pub mod prelude {
     pub use crate::encoding::{Bits, Floats, Permutation};
     pub use crate::evolve::{
         Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
-        RunResult, SolutionFound, StopCondition, StopWhen,
+        ParetoGeneration, ParetoRunResult, ParetoStopCondition, RunResult, SolutionFound,
+        StopCondition, StopWhen,
     };
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
