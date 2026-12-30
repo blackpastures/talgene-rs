@@ -96,6 +96,12 @@
 //! operators of one kind and pick one at random per application, useful
 //! for mixing exploration and exploitation:
 //!
+//! [`MetaSelector`] follows the objective type of [`Selector`]: the
+//! default bundle is scalar, and `MetaSelector::<_, _, Vec<f64>>` holds
+//! the dominance selectors. Bundles are homogeneous by type. Crossover
+//! and mutation never see objectives, so their meta-operators take no
+//! objective type.
+//!
 //! ```
 //! use talgene::prelude::*;
 //! use rand::rngs::StdRng;

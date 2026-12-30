@@ -121,13 +121,43 @@ impl<G: Seq, R: Rng> Mutator<G, R> for MetaMutation<G, R> {
 /// per call.
 ///
 /// Mirrors [`MetaCrossover`] / [`MetaMutation`] for the selection stage.
-pub struct MetaSelector<G: Genome, R: Rng> {
-    operators: Vec<Box<dyn Selector<G, R> + Send + Sync>>,
+///
+/// The objective type `O` follows [`Selector`]'s and defaults to `f64`
+/// (the scalar case); `MetaSelector::<_, _, Vec<f64>>` bundles the
+/// dominance selectors
+/// [`ParetoTournament`](crate::operator::ParetoTournament) and
+/// [`FrontSelector`](crate::operator::FrontSelector). Bundles are
+/// homogeneous by type: a scalar selector and a dominance selector are
+/// different trait objects and cannot mix.
+///
+/// ```
+/// use talgene::prelude::*;
+/// use rand::rngs::StdRng;
+/// use rand::SeedableRng;
+///
+/// let mut rng = StdRng::seed_from_u64(0);
+/// let pop = Population::new(vec![
+///     Individual::new(Bits::from_bools(&[true, false]), vec![1.0, 2.0]),
+///     Individual::new(Bits::from_bools(&[false, true]), vec![2.0, 1.0]),
+/// ]);
+/// // Two conflicting objectives: both individuals are non-dominated,
+/// // so every draw returns one of them.
+/// let sel = MetaSelector::<_, _, Vec<f64>>::new(vec![
+///     Box::new(ParetoTournament::new(2)) as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
+///     Box::new(FrontSelector),
+/// ]);
+/// let picked = sel.select(&pop, &mut rng);
+/// assert!(
+///     picked.objective() == &vec![1.0, 2.0] || picked.objective() == &vec![2.0, 1.0]
+/// );
+/// ```
+pub struct MetaSelector<G: Genome, R: Rng, O = f64> {
+    operators: Vec<Box<dyn Selector<G, R, O> + Send + Sync>>,
 }
 
 // Manual impl: the derive would add an `R: Debug` bound that the
 // `Selector` supertrait then demands at every use site.
-impl<G: Genome, R: Rng> std::fmt::Debug for MetaSelector<G, R> {
+impl<G: Genome, R: Rng, O> std::fmt::Debug for MetaSelector<G, R, O> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MetaSelector")
             .field("operators", &self.operators)
@@ -135,14 +165,14 @@ impl<G: Genome, R: Rng> std::fmt::Debug for MetaSelector<G, R> {
     }
 }
 
-impl<G: Genome, R: Rng> MetaSelector<G, R> {
+impl<G: Genome, R: Rng, O> MetaSelector<G, R, O> {
     /// Create a meta-selector from a non-empty list of operators.
     ///
     /// # Panics
     ///
     /// Panics if `operators` is empty.
     #[must_use]
-    pub fn new(operators: Vec<Box<dyn Selector<G, R> + Send + Sync>>) -> Self {
+    pub fn new(operators: Vec<Box<dyn Selector<G, R, O> + Send + Sync>>) -> Self {
         assert!(
             !operators.is_empty(),
             "meta-selection needs at least one operator"
@@ -164,8 +194,8 @@ impl<G: Genome, R: Rng> MetaSelector<G, R> {
     }
 }
 
-impl<G: Genome, R: Rng> Selector<G, R> for MetaSelector<G, R> {
-    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+impl<G: Genome, R: Rng, O> Selector<G, R, O> for MetaSelector<G, R, O> {
+    fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O> {
         let idx = rng.random_range(0..self.operators.len());
         self.operators[idx].select(population, rng)
     }
@@ -183,7 +213,8 @@ mod tests {
     use super::*;
     use crate::encoding::{Bits, Permutation};
     use crate::operator::{
-        BitFlip, MultiPoint, OrderCross, PartialMatched, Random, SinglePoint, Swap, Tournament,
+        BitFlip, FrontSelector, MultiPoint, OrderCross, ParetoTournament, PartialMatched, Random,
+        SinglePoint, Swap, Tournament,
     };
 
     #[test]
@@ -245,6 +276,66 @@ mod tests {
                 *y.select(&pop, &mut b).objective()
             );
         }
+    }
+
+    /// The vector-objective bundle draws from the dominance selectors.
+    /// With every individual a contestant, both bundled operators pick
+    /// front members only, so the dominated individual never surfaces.
+    #[test]
+    fn meta_selector_bundles_multi_objective_operators() {
+        // Maximize convention (see `pareto.rs`): [0, 0] is dominated by
+        // both [2, 1] and [1, 2]; those two conflict and form the front.
+        let pop = Population::new(vec![
+            Individual::new(Bits::from_bools(&[true, false]), vec![2.0, 1.0]),
+            Individual::new(Bits::from_bools(&[false, true]), vec![1.0, 2.0]),
+            Individual::new(Bits::from_bools(&[true, true]), vec![0.0, 0.0]),
+        ]);
+        let mut rng = StdRng::seed_from_u64(6);
+        let sel = MetaSelector::<_, _, Vec<f64>>::new(vec![
+            Box::new(ParetoTournament::new(3))
+                as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
+            Box::new(FrontSelector),
+        ]);
+        assert_eq!(sel.len(), 2);
+        assert!(!sel.is_empty());
+        for _ in 0..32 {
+            let obj = sel.select(&pop, &mut rng).objective();
+            assert!(
+                obj == &vec![2.0, 1.0] || obj == &vec![1.0, 2.0],
+                "picked {obj:?} must be a front member"
+            );
+        }
+    }
+
+    #[test]
+    fn meta_selector_multi_objective_is_seeded() {
+        let pop = Population::new(vec![
+            Individual::new(Bits::from_bools(&[true]), vec![1.0, 2.0]),
+            Individual::new(Bits::from_bools(&[false]), vec![2.0, 1.0]),
+        ]);
+        let mk = || {
+            MetaSelector::<_, _, Vec<f64>>::new(vec![
+                Box::new(ParetoTournament::new(2))
+                    as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
+                Box::new(FrontSelector),
+            ])
+        };
+        let mut a = StdRng::seed_from_u64(7);
+        let mut b = StdRng::seed_from_u64(7);
+        let x = mk();
+        let y = mk();
+        for _ in 0..20 {
+            assert_eq!(
+                x.select(&pop, &mut a).objective(),
+                y.select(&pop, &mut b).objective()
+            );
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "at least one operator")]
+    fn meta_selector_multi_objective_empty_panics() {
+        let _ = MetaSelector::<Bits, StdRng, Vec<f64>>::new(vec![]);
     }
 
     #[test]
