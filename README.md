@@ -184,7 +184,7 @@ Four small traits cover everything that changes a population:
 
 Operators are interchangeable values: the evolver stores them as trait
 objects, and the [operator module
-docs](https://github.com/blackpastures/talgene-rs/blob/main/src/operators/mod.rs)
+docs](https://github.com/blackpastures/talgene-rs/blob/main/src/operator/mod.rs)
 carry the full catalogue with a note on each. To add your own, implement
 the trait. `MetaSelector`, `MetaCrossover` and `MetaMutation` bundle
 several operators of one kind and pick one at random per application.
@@ -280,12 +280,12 @@ Two build-level knobs move the needle more than anything else:
 
 ## Going further
 
-- Steady-state evolution: [`SteadyStateEvolver`](https://github.com/blackpastures/talgene-rs/blob/main/src/steady_state.rs)
+- Steady-state evolution: [`SteadyStateEvolver`](https://github.com/blackpastures/talgene-rs/blob/main/src/engine/steady_state.rs)
   breeds one small family per step and replaces only the least-fit members
   of the population, instead of whole generations. Its builder, operators
   and termination conditions mirror `Evolver`'s, so switching between the
   two is usually a one-word change.
-- Island model: [`Islands`](https://github.com/blackpastures/talgene-rs/blob/main/src/island/engine.rs)
+- Island model: [`Islands`](https://github.com/blackpastures/talgene-rs/blob/main/src/engine/islands.rs)
   evolves independent populations in lockstep and periodically exchanges
   their best individuals through a `Migrator`: ring, star, fully
   connected, hypercube, random graph, random assignment, or your own.
@@ -298,7 +298,7 @@ Two build-level knobs move the needle more than anything else:
   one fitness with [`talgene::scalarize`](https://github.com/blackpastures/talgene-rs/blob/main/src/scalarize.rs)
   (`weighted_sum`, `WeightedSum`, `penalize`) and run the ordinary evolver.
 - Multi-objective evolution: when the objectives genuinely conflict,
-  [`MultiObjectiveEvolver`](https://github.com/blackpastures/talgene-rs/blob/main/src/multiobjective/engine.rs)
+  [`MultiObjectiveEvolver`](https://github.com/blackpastures/talgene-rs/blob/main/src/engine/multi_objective.rs)
   carries a vector objective and preserves the Pareto front of
   non-dominated solutions instead of ranking by a single number.
   Iterations yield `ParetoGeneration`s and `run` returns the final front.

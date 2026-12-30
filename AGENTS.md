@@ -54,21 +54,22 @@ cargo run --example onemax        # CI example smoke test
 - `src/encoding/`: built-in genomes: `Bits`, `Permutation`, `Floats`.
 - `src/individual.rs`: `Individual`/`Population`; fitness is cached and
   evaluated once per individual.
-- `src/operators/`: `selection.rs`, `crossover.rs`, `mutation.rs`,
-  `survival.rs`; `meta.rs` holds the meta-operators
-  (`MetaSelector`/`MetaCrossover`/`MetaMutation`); shared helpers live
-  in `mod.rs`.
-- `src/evolve/`: `engine.rs` (the `Evolver` engines and the shared
-  core), `generation.rs` (snapshots), `result.rs` (run outcomes),
-  `stop.rs` (termination conditions); `mod.rs` is the facade.
-- `src/island/`: `engine.rs` (the `Islands` engine) and `migration.rs`
-  (`Migrator`, the topologies, `MetaMigration`).
-- `src/multiobjective/`: `pareto.rs` (dominance and front utilities),
-  `operators.rs` (`ParetoTournament`, `FrontSelector`, `ParetoSurvival`),
-  `engine.rs` (`MultiObjectiveEvolver`); `mod.rs` is the facade.
-- `src/steady_state.rs`, `src/converge.rs` (adaptive rates),
-  `src/scalarize.rs`, `src/minimize.rs`: alternative engines and
-  helpers.
+- `src/operator/`: `selection.rs`, `crossover.rs`, `mutation.rs`,
+  `survival.rs`; the Pareto operators live with the scalar ones
+  (`ParetoTournament`/`FrontSelector` in `selection.rs`,
+  `ParetoSurvival` in `survival.rs`); `meta.rs` holds the
+  meta-operators (`MetaSelector`/`MetaCrossover`/`MetaMutation`);
+  shared helpers live in `mod.rs`.
+- `src/engine/`: the drivers and the run types: `core.rs` (the shared
+  engine core and the `engine_api!` builder macro), `evolver.rs`
+  (`Evolver`), `multi_objective.rs` (`MultiObjectiveEvolver`),
+  `steady_state.rs` (`SteadyStateEvolver`), `islands.rs` (`Islands`),
+  `migration.rs` (`Migrator`, the topologies, `MetaMigration`),
+  `generation.rs` (snapshots), `result.rs` (run outcomes), `stop.rs`
+  (termination conditions); `mod.rs` is the facade.
+- `src/pareto.rs`: Pareto dominance and front utilities.
+- `src/converge.rs` (adaptive rates), `src/scalarize.rs`,
+  `src/minimize.rs`: helpers; `src/sampling.rs` is internal.
 - Unit tests live in-module; `tests/` are end-to-end tests that use only
   the public API.
 
@@ -76,7 +77,7 @@ cargo run --example onemax        # CI example smoke test
 
 - Operators are stateless values: selection/crossover/mutation rates
   are gated by the evolver (`crossover_rate`/`mutation_rate`), never
-  inside operators; see the design notes in `src/operators/mod.rs`. Do
+  inside operators; see the design notes in `src/operator/mod.rs`. Do
   not add stateful gating to built-in operators.
 - Determinism is a core promise: every component takes a `rand` RNG
   and seeded runs reproduce exactly. Tests use fixed seeds and strict
@@ -84,7 +85,7 @@ cargo run --example onemax        # CI example smoke test
   keep test data exactly representable.
 - Invalid constructor parameters panic (`assert!`) rather than being
   silently clamped: see `SimulatedBinary::new`, `Neighborhood::new`,
-  `validate_bounds` in `src/operators/mod.rs`, and CHANGELOG 0.1.1.
+  `validate_bounds` in `src/operator/mod.rs`, and CHANGELOG 0.1.1.
 - Bounded real-coded operators fold out-of-bounds values back into range
   by reflection (`mirror_into_bounds`), not by clamping.
 

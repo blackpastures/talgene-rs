@@ -1,8 +1,9 @@
 //! The evolution engine: [`Generation`] and [`ParetoGeneration`]
 //! snapshots, composable termination conditions ([`StopCondition`],
-//! [`ParetoStopCondition`]), and the [`Evolver`] and
-//! [`MultiObjectiveEvolver`] builders/iterators for scalar and vector
-//! objectives.
+//! [`ParetoStopCondition`]), and the drivers: [`Evolver`] and
+//! [`MultiObjectiveEvolver`] for scalar and vector objectives,
+//! [`SteadyStateEvolver`] for steady-state breeding and [`Islands`]
+//! for the island model.
 //!
 //! # The evolver as an iterator
 //!
