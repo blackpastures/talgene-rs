@@ -66,13 +66,13 @@
 //!   [`WeightedSum`](scalarize::WeightedSum)) or constraint penalties
 //!   ([`penalize`](scalarize::penalize)) into the single fitness an
 //!   [`Evolver`] maximizes.
-//! - Native multi-objective ([Pareto evolution](multiobjective)): when the
+//! - Native multi-objective ([Pareto evolution](pareto)): when the
 //!   objectives genuinely conflict, carry a vector objective
 //!   (`Individual<G, Vec<f64>>`) and let [`MultiObjectiveEvolver`] preserve the
 //!   Pareto front instead of scalarizing, with [`ParetoTournament`] and
 //!   [`FrontSelector`] selectors, [`ParetoSurvival`] front preservation and
-//!   [`dominates`](multiobjective::dominates) /
-//!   [`pareto_front`](multiobjective::pareto_front) utilities. Iterations
+//!   [`dominates`](pareto::dominates) /
+//!   [`pareto_front`](pareto::pareto_front) utilities. Iterations
 //!   yield [`ParetoGeneration`]s and `run` returns a [`ParetoRunResult`].
 //!
 //! ## Encodings
@@ -125,8 +125,8 @@ pub mod engine;
 pub mod genome;
 pub mod individual;
 pub mod minimize;
-pub mod multiobjective;
 pub mod operators;
+pub mod pareto;
 mod sampling;
 pub mod scalarize;
 
@@ -134,22 +134,20 @@ pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::engine::{
     Clockwise, Evolver, FitnessTarget, FullyConnected, Generation, Hypercube, IslandView, Islands,
-    MaxEvaluations, MaxGenerations, MetaMigration, Migrator, NoImprovement, ParetoGeneration,
-    ParetoRunResult, ParetoStopCondition, RandomAssignment, RandomGraph, RunResult, SolutionFound,
-    Star, SteadyStateEvolver, StopCondition, StopWhen,
+    MaxEvaluations, MaxGenerations, MetaMigration, Migrator, MultiObjectiveEvolver, NoImprovement,
+    ParetoGeneration, ParetoRunResult, ParetoStopCondition, RandomAssignment, RandomGraph,
+    RunResult, SolutionFound, Star, SteadyStateEvolver, StopCondition, StopWhen,
 };
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
 pub use crate::minimize::minimize;
-pub use crate::multiobjective::{
-    FrontSelector, MultiObjectiveEvolver, ParetoSurvival, ParetoTournament,
-};
 pub use crate::operators::{
     Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
-    Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
-    MultiPoint, Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased,
-    PrefixOrder, Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
-    StochasticUniversal, Survival, Swap, Tournament, Truncation, Uniform,
+    FrontSelector, Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation,
+    MetaSelector, MultiPoint, Mutator, Neighborhood, OrderCross, ParetoSurvival, ParetoTournament,
+    PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw, Roulette, Selector,
+    Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survival, Swap, Tournament,
+    Truncation, Uniform,
 };
 
 /// The common imports for using talgene: `use talgene::prelude::*;`.
@@ -162,22 +160,20 @@ pub mod prelude {
     pub use crate::encoding::{Bits, Floats, Permutation};
     pub use crate::engine::{
         Clockwise, Evolver, FitnessTarget, FullyConnected, Generation, Hypercube, IslandView,
-        Islands, MaxEvaluations, MaxGenerations, MetaMigration, Migrator, NoImprovement,
-        ParetoGeneration, ParetoRunResult, ParetoStopCondition, RandomAssignment, RandomGraph,
-        RunResult, SolutionFound, Star, SteadyStateEvolver, StopCondition, StopWhen,
+        Islands, MaxEvaluations, MaxGenerations, MetaMigration, Migrator, MultiObjectiveEvolver,
+        NoImprovement, ParetoGeneration, ParetoRunResult, ParetoStopCondition, RandomAssignment,
+        RandomGraph, RunResult, SolutionFound, Star, SteadyStateEvolver, StopCondition, StopWhen,
     };
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
     pub use crate::minimize::minimize;
-    pub use crate::multiobjective::{
-        FrontSelector, MultiObjectiveEvolver, ParetoSurvival, ParetoTournament,
-    };
     pub use crate::operators::{
         Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
-        Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
-        MultiPoint, Mutator, Neighborhood, OrderCross, PartialMatched, Polynomial, PositionBased,
-        PrefixOrder, Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
-        StochasticUniversal, Survival, Swap, Tournament, Truncation, Uniform,
+        FrontSelector, Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation,
+        MetaSelector, MultiPoint, Mutator, Neighborhood, OrderCross, ParetoSurvival,
+        ParetoTournament, PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw,
+        Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survival,
+        Swap, Tournament, Truncation, Uniform,
     };
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};

@@ -2,6 +2,48 @@
 //! vector-objective counterpart of the scalar
 //! [`Evolver`](crate::engine::Evolver), built on the same shared engine
 //! core.
+//!
+//! Talgene represents several objectives with the generalized
+//! [`Individual`](crate::Individual)/[`Population`](crate::Population)
+//! types: pass a vector objective type (here `Vec<f64>`) instead of the
+//! scalar default `f64`, and the same genomes, crossover and mutation
+//! operators keep working; they are fitness-agnostic. Ranking is
+//! inherently different: instead of one scalar fitness there is Pareto
+//! dominance, implemented by the [`pareto`](crate::pareto) utilities and
+//! the Pareto operators ([`ParetoTournament`](crate::operators::ParetoTournament),
+//! [`FrontSelector`](crate::operators::FrontSelector) and
+//! [`ParetoSurvival`](crate::operators::ParetoSurvival)).
+//!
+//! # Quick start
+//!
+//! Two conflicting objectives over a bitset: reward the set bits and the
+//! zero bits. Higher is better for both, so no single genome wins
+//! outright: the run converges to a front of trade-off solutions.
+//!
+//! ```
+//! use talgene::engine::MultiObjectiveEvolver;
+//! use talgene::operators::ParetoTournament;
+//! use talgene::prelude::*;
+//! use rand::rngs::StdRng;
+//! use rand::SeedableRng;
+//!
+//! let objectives = |g: &Bits| vec![g.count_ones() as f64, (g.len() - g.count_ones()) as f64];
+//!
+//! let result = MultiObjectiveEvolver::random(
+//!     32,
+//!     |rng| Bits::random(16, rng),
+//!     objectives,
+//!     StdRng::seed_from_u64(7),
+//! )
+//! .select(ParetoTournament::new(3))
+//! .cross(SinglePoint)
+//! .mutate(BitFlip)
+//! .max_generations(20)
+//! .run();
+//!
+//! // The run ends with a Pareto front of non-dominated solutions.
+//! assert!(!result.front().is_empty());
+//! ```
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -14,10 +56,8 @@ use crate::engine::{
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operators::{Crossover, Mutator, Selector, Survival};
-
-use super::operators::{ParetoSurvival, ParetoTournament};
-use super::pareto::pareto_front_of;
+use crate::operators::{Crossover, Mutator, ParetoSurvival, ParetoTournament, Selector, Survival};
+use crate::pareto::pareto_front_of;
 
 /// Multi-objective evolution: a fluent builder and an iterator of
 /// [`ParetoGeneration`]s over vector objectives.
@@ -91,7 +131,7 @@ impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R> {
     /// generations:
     ///
     /// ```
-    /// use talgene::multiobjective::MultiObjectiveEvolver;
+    /// use talgene::engine::MultiObjectiveEvolver;
     /// use talgene::prelude::*;
     /// use rand::rngs::StdRng;
     /// use rand::SeedableRng;

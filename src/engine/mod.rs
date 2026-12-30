@@ -1,8 +1,8 @@
 //! The evolution engine: [`Generation`] and [`ParetoGeneration`]
 //! snapshots, composable termination conditions ([`StopCondition`],
-//! [`ParetoStopCondition`]), and the [`Evolver`] builder/iterator for
-//! scalar objectives; the vector-objective counterpart lives in
-//! [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver).
+//! [`ParetoStopCondition`]), and the [`Evolver`] and
+//! [`MultiObjectiveEvolver`] builders/iterators for scalar and vector
+//! objectives.
 //!
 //! # The evolver as an iterator
 //!
@@ -34,7 +34,7 @@
 //! # Design notes
 //!
 //! Scalar and multi-objective search live in two engines, [`Evolver`] and
-//! [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver),
+//! [`MultiObjectiveEvolver`],
 //! because the two objective kinds summarize a
 //! run differently: scalar search tracks a best-ever individual and a
 //! stagnation counter, vector search tracks a Pareto front and has no
@@ -47,7 +47,7 @@
 //! [`Generation`]s and [`Evolver::run`] a [`RunResult`] owning the best
 //! individual; multi-objective iterations yield [`ParetoGeneration`]s
 //! carrying the front, and
-//! [`MultiObjectiveEvolver::run`](crate::multiobjective::MultiObjectiveEvolver::run)
+//! [`MultiObjectiveEvolver::run`]
 //! a [`ParetoRunResult`] owning the final front. Termination follows the
 //! same pattern: [`StopCondition`] and [`ParetoStopCondition`] are
 //! separate traits, and the kind-agnostic conditions ([`MaxGenerations`],
@@ -60,6 +60,7 @@ mod evolver;
 mod generation;
 mod islands;
 mod migration;
+mod multi_objective;
 mod result;
 mod steady_state;
 mod stop;
@@ -71,6 +72,7 @@ pub use migration::{
     Clockwise, FullyConnected, Hypercube, IslandView, MetaMigration, Migrator, RandomAssignment,
     RandomGraph, Star,
 };
+pub use multi_objective::MultiObjectiveEvolver;
 pub use result::{ParetoRunResult, RunResult};
 pub use steady_state::SteadyStateEvolver;
 pub use stop::{

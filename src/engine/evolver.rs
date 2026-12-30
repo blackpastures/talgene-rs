@@ -24,7 +24,7 @@ use super::stop::{
 /// `G` is the genome, `F` the fitness function (`Fn(&G) -> f64`, higher is
 /// better) and `R` the random number generator. For genuinely conflicting
 /// objectives use
-/// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver),
+/// [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver),
 /// which selects by dominance and preserves the Pareto front instead of
 /// ranking by one number.
 ///

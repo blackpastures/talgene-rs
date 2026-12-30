@@ -1,4 +1,15 @@
 //! Pareto dominance and front utilities over objective vectors.
+//!
+//! Every function follows the maximization convention: a larger objective
+//! value is better, the same convention as the scalar
+//! [`Evolver`](crate::engine::Evolver). Negate minimization objectives per
+//! component with [`minimize`](crate::minimize::minimize).
+//!
+//! The utilities rank the vector-objective search of
+//! [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver) and the
+//! Pareto operators: [`ParetoTournament`](crate::operators::ParetoTournament),
+//! [`FrontSelector`](crate::operators::FrontSelector) and
+//! [`ParetoSurvival`](crate::operators::ParetoSurvival).
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
@@ -10,7 +21,7 @@ use crate::individual::{Individual, Population};
 /// Vectors of different lengths never dominate (the comparison is undefined).
 ///
 /// ```
-/// use talgene::multiobjective::dominates;
+/// use talgene::pareto::dominates;
 ///
 /// assert!(dominates(&[3.0, 2.0], &[2.0, 1.0])); // better on both
 /// assert!(dominates(&[2.0, 2.0], &[2.0, 1.0])); // equal + better
@@ -50,7 +61,7 @@ pub fn dominates(a: &[f64], b: &[f64]) -> bool {
 /// objectives (e.g. repair or penalize them in the fitness function).
 ///
 /// ```
-/// use talgene::multiobjective::pareto_front_indices;
+/// use talgene::pareto::pareto_front_indices;
 ///
 /// let objectives = vec![vec![3.0, 1.0], vec![2.0, 2.0], vec![1.0, 1.0]];
 /// assert_eq!(pareto_front_indices(&objectives), vec![0, 1]);
@@ -74,7 +85,7 @@ pub fn pareto_front_indices(objectives: &[Vec<f64>]) -> Vec<usize> {
 /// borrow them instead of cloning every objective vector into a
 /// temporary. The public function keeps its own direct loop so it does
 /// not pay for the reference collection this core needs.
-pub(super) fn pareto_front_indices_refs(objectives: &[&[f64]]) -> Vec<usize> {
+pub(crate) fn pareto_front_indices_refs(objectives: &[&[f64]]) -> Vec<usize> {
     let n = objectives.len();
     let mut front = Vec::with_capacity(n);
     for i in 0..n {
@@ -90,7 +101,7 @@ pub(super) fn pareto_front_indices_refs(objectives: &[&[f64]]) -> Vec<usize> {
 /// of [`pareto_front_indices`].
 ///
 /// ```
-/// use talgene::multiobjective::pareto_front;
+/// use talgene::pareto::pareto_front;
 ///
 /// let objectives = vec![vec![3.0, 1.0], vec![1.0, 1.0], vec![2.0, 2.0]];
 /// assert_eq!(pareto_front(&objectives), vec![vec![3.0, 1.0], vec![2.0, 2.0]]);
@@ -107,7 +118,7 @@ pub fn pareto_front(objectives: &[Vec<f64>]) -> Vec<Vec<f64>> {
 /// population (maximization convention), in ascending order.
 ///
 /// ```
-/// use talgene::multiobjective::pareto_front_of;
+/// use talgene::pareto::pareto_front_of;
 /// use talgene::prelude::*;
 ///
 /// let pop: Population<Bits, Vec<f64>> = Population::new(vec![
@@ -124,7 +135,7 @@ pub fn pareto_front_of<G: Genome>(population: &Population<G, Vec<f64>>) -> Vec<u
 
 /// Pareto front of an iterable of individuals (maximization convention).
 /// The single extraction path shared by [`pareto_front_of`] and
-/// [`ParetoSurvival`](crate::multiobjective::ParetoSurvival).
+/// [`ParetoSurvival`](crate::operators::ParetoSurvival).
 pub(crate) fn pareto_front_of_pool<'a, G: Genome>(
     pool: impl Iterator<Item = &'a Individual<G, Vec<f64>>>,
 ) -> Vec<usize> {

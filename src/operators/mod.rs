@@ -27,6 +27,13 @@
 //! - [`Neighborhood`]: fittest among the geometric nearest neighbours in
 //!   scaled gene space, for local exploitation and cluster diversity.
 //!
+//! Two built-ins rank vector objectives (`Vec<f64>`) by dominance
+//! instead of a scalar fitness:
+//!
+//! - [`ParetoTournament`]: `size` random contenders, a random one of
+//!   those on the contestants' Pareto front.
+//! - [`FrontSelector`]: uniform pick among the population's Pareto front.
+//!
 //! ## Crossover
 //!
 //! The segment operators work on any [`Seq`](crate::genome::Seq) genome:
@@ -80,7 +87,7 @@
 //!
 //! - [`FitnessSurvival`]: keep the `elite_count` fittest parents unchanged,
 //!   then add the offspring (scalar objectives).
-//! - [`ParetoSurvival`](crate::multiobjective::ParetoSurvival): preserve the
+//! - [`ParetoSurvival`]: preserve the
 //!   Pareto front of parents and offspring (vector objectives).
 //!
 //! ## Meta-operators
@@ -157,10 +164,10 @@ pub use crossover::{
 pub use meta::{MetaCrossover, MetaMutation, MetaSelector};
 pub use mutation::{BitFlip, Gaussian, Inversion, Mutator, Polynomial, Redraw, Shuffle, Swap};
 pub use selection::{
-    Boltzmann, ExponentialRank, LinearRank, Neighborhood, Random, Roulette, Selector,
-    StochasticUniversal, Tournament, Truncation,
+    Boltzmann, ExponentialRank, FrontSelector, LinearRank, Neighborhood, ParetoTournament, Random,
+    Roulette, Selector, StochasticUniversal, Tournament, Truncation,
 };
-pub use survival::{FitnessSurvival, Survival};
+pub use survival::{FitnessSurvival, ParetoSurvival, Survival};
 
 /// Validates the scalar bound pair shared by the bounded real-coded
 /// operators ([`Arithmetic`], [`Blend`], [`SimulatedBinary`],

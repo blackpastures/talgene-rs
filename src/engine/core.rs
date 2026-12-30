@@ -13,7 +13,7 @@ use crate::individual::{Individual, Population};
 use crate::operators::{Crossover, Mutator, Selector, Survival};
 
 /// The engine mechanics shared by [`Evolver`] and
-/// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver).
+/// [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver).
 ///
 /// Holds everything that does not depend on the objective kind: the
 /// population, the operators and their rates, the repair and solution
@@ -224,7 +224,7 @@ where
 /// The fluent configuration shared by the two evolution engines.
 ///
 /// [`Evolver`] (scalar objectives) and
-/// [`MultiObjectiveEvolver`](crate::multiobjective::MultiObjectiveEvolver)
+/// [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver)
 /// (vector objectives) expose the same builder: every method below
 /// configures the
 /// shared [`EngineCore`] and is objective-kind agnostic, so it is written
@@ -238,7 +238,7 @@ macro_rules! engine_api {
             /// Set the selection operator
             /// (default: [`Tournament`](crate::operators::Tournament) of
             /// size 2 for scalar objectives;
-            /// [`ParetoTournament`](crate::multiobjective::ParetoTournament)
+            /// [`ParetoTournament`](crate::operators::ParetoTournament)
             /// of size 2 for vector objectives).
             #[must_use]
             pub fn select<S>(mut self, selector: S) -> Self
@@ -275,7 +275,7 @@ macro_rules! engine_api {
             /// generation is formed from the parents and the offspring
             /// (default: [`FitnessSurvival`](crate::operators::FitnessSurvival)
             /// carrying one elite for scalar objectives,
-            /// [`ParetoSurvival`](crate::multiobjective::ParetoSurvival)
+            /// [`ParetoSurvival`](crate::operators::ParetoSurvival)
             /// preserving the front for vector objectives).
             #[must_use]
             pub fn survive<S>(mut self, survival: S) -> Self
@@ -468,6 +468,6 @@ macro_rules! engine_api {
     };
 }
 
-// The multi-objective engine (multiobjective module) expands the same
-// builder surface onto its engine.
+// The multi-objective engine expands the same builder surface onto
+// its engine.
 pub(crate) use engine_api;
