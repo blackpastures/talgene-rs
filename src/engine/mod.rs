@@ -34,11 +34,10 @@
 //!
 //! # Design notes
 //!
-//! Scalar and multi-objective search live in two engines, [`Evolver`] and
-//! [`MultiObjectiveEvolver`],
-//! because the two objective kinds summarize a
-//! run differently: scalar search tracks a best-ever individual and a
-//! stagnation counter, vector search tracks a Pareto front and has no
+//! The two engines that share a core are [`Evolver`] and
+//! [`MultiObjectiveEvolver`]: scalar and multi-objective search summarize
+//! a run differently, scalar search tracking a best-ever individual and a
+//! stagnation counter, vector search tracking a Pareto front with no
 //! total order to rank by. The engines share the breeding mechanics in a
 //! private core (selection, crossover, mutation, survival, evaluation
 //! counting and the repair hook) and a shared builder surface, so both
@@ -47,9 +46,8 @@
 //! The split extends to the types a run produces. Scalar iterations yield
 //! [`Generation`]s and [`Evolver::run`] a [`RunResult`] owning the best
 //! individual; multi-objective iterations yield [`ParetoGeneration`]s
-//! carrying the front, and
-//! [`MultiObjectiveEvolver::run`]
-//! a [`ParetoRunResult`] owning the final front. Termination follows the
+//! carrying the front, and [`MultiObjectiveEvolver::run`] a
+//! [`ParetoRunResult`] owning the final front. Termination follows the
 //! same pattern: [`StopCondition`] and [`ParetoStopCondition`] are
 //! separate traits, and the kind-agnostic conditions ([`MaxGenerations`],
 //! [`MaxEvaluations`], [`SolutionFound`], [`StopWhen`]) implement both,

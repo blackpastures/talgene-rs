@@ -36,11 +36,14 @@
 //! genome). Implement [`Migrator`] for your own policy, or use the
 //! built-ins:
 //!
-//! - [`Clockwise`](crate::engine::Clockwise) (ring) and [`RandomAssignment`](crate::engine::RandomAssignment) (shuffled donors):
-//!   gate per island, replace a random member.
-//! - [`FullyConnected`](crate::engine::FullyConnected), [`Hypercube`](crate::engine::Hypercube), [`RandomGraph`](crate::engine::RandomGraph), [`Star`](crate::engine::Star): gate
-//!   the whole round with one draw, replace the receiver's worst
-//!   member.
+//! - [`Clockwise`](crate::engine::Clockwise) (ring) and
+//!   [`RandomAssignment`](crate::engine::RandomAssignment) (shuffled
+//!   donors): gate per island, replace a random member.
+//! - [`FullyConnected`](crate::engine::FullyConnected),
+//!   [`Hypercube`](crate::engine::Hypercube),
+//!   [`RandomGraph`](crate::engine::RandomGraph),
+//!   [`Star`](crate::engine::Star): gate the whole round with one draw,
+//!   replace the receiver's worst member.
 //!
 //! All of them can be mixed with [`MetaMigration`](crate::engine::MetaMigration).
 //!
