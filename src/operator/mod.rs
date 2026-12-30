@@ -34,6 +34,10 @@
 //!   those on the contestants' Pareto front.
 //! - [`FrontSelector`]: uniform pick among the population's Pareto front.
 //!
+//! [`Random`] ignores objectives entirely and implements both
+//! instantiations, so the uniform baseline works in vector-objective
+//! runs as well.
+//!
 //! ## Crossover
 //!
 //! The segment operators work on any [`Seq`](crate::genome::Seq) genome:
@@ -95,6 +99,12 @@
 //! [`MetaSelector`], [`MetaCrossover`] and [`MetaMutation`] hold several
 //! operators of one kind and pick one at random per application, useful
 //! for mixing exploration and exploitation:
+//!
+//! [`MetaSelector`] follows the objective type of [`Selector`]: the
+//! default bundle is scalar, and `MetaSelector::<_, _, Vec<f64>>` holds
+//! the dominance selectors and objective-agnostic ones like [`Random`].
+//! Bundles are homogeneous by type. Crossover and mutation never see
+//! objectives, so their meta-operators take no objective type.
 //!
 //! ```
 //! use talgene::prelude::*;
