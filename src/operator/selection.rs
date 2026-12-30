@@ -61,11 +61,26 @@ pub trait Selector<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
 }
 
 /// Uniform random selection.
+///
+/// The draw ignores objectives, so `Random` implements both the scalar
+/// and the vector instantiation of [`Selector`]: it serves as the
+/// uniform baseline in scalar and multi-objective runs alike.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Random;
 
 impl<G: Genome, R: Rng> Selector<G, R> for Random {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        let idx = rng.random_range(0..population.len());
+        &population.individuals()[idx]
+    }
+}
+
+impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for Random {
+    fn select<'a>(
+        &self,
+        population: &'a Population<G, Vec<f64>>,
+        rng: &mut R,
+    ) -> &'a Individual<G, Vec<f64>> {
         let idx = rng.random_range(0..population.len());
         &population.individuals()[idx]
     }
@@ -1012,6 +1027,35 @@ mod tests {
             let picked = sel.select(&pop, &mut rng);
             assert!(is_front_member(picked.objective()));
         }
+    }
+
+    #[test]
+    fn random_serves_vector_objectives() {
+        // The uniform draw ignores objectives: it ranges over the whole
+        // population, dominated individuals included, and seeded runs
+        // reproduce exactly.
+        let pop = mixed_pop();
+        let mut a = StdRng::seed_from_u64(3);
+        let mut b = StdRng::seed_from_u64(3);
+        for _ in 0..20 {
+            assert_eq!(
+                Random.select(&pop, &mut a).objective(),
+                Random.select(&pop, &mut b).objective()
+            );
+        }
+        let mut rng = StdRng::seed_from_u64(4);
+        let mut saw_dominated = false;
+        for _ in 0..64 {
+            let picked = Random.select(&pop, &mut rng);
+            if !is_front_member(picked.objective()) {
+                saw_dominated = true;
+                break;
+            }
+        }
+        assert!(
+            saw_dominated,
+            "uniform selection must reach dominated individuals too"
+        );
     }
 
     #[test]

@@ -34,6 +34,10 @@
 //!   those on the contestants' Pareto front.
 //! - [`FrontSelector`]: uniform pick among the population's Pareto front.
 //!
+//! [`Random`] ignores objectives entirely and implements both
+//! instantiations, so the uniform baseline works in vector-objective
+//! runs as well.
+//!
 //! ## Crossover
 //!
 //! The segment operators work on any [`Seq`](crate::genome::Seq) genome:
