@@ -441,7 +441,7 @@ macro_rules! engine_api {
             /// Mutable access to the current population.
             ///
             /// Mostly used by the island model's migration
-            /// ([`crate::island::Migrator`]) to inject immigrants;
+            /// ([`crate::engine::Migrator`]) to inject immigrants;
             /// mutations take effect in the next generation. The mutation
             /// clones the population first when a handed-out generation
             /// still shares it, so generations already yielded are never

@@ -124,27 +124,22 @@ pub mod encoding;
 pub mod engine;
 pub mod genome;
 pub mod individual;
-pub mod island;
 pub mod minimize;
 pub mod multiobjective;
 pub mod operators;
 mod sampling;
 pub mod scalarize;
-pub mod steady_state;
 
 pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::engine::{
-    Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
-    ParetoGeneration, ParetoRunResult, ParetoStopCondition, RunResult, SolutionFound,
-    StopCondition, StopWhen,
+    Clockwise, Evolver, FitnessTarget, FullyConnected, Generation, Hypercube, IslandView, Islands,
+    MaxEvaluations, MaxGenerations, MetaMigration, Migrator, NoImprovement, ParetoGeneration,
+    ParetoRunResult, ParetoStopCondition, RandomAssignment, RandomGraph, RunResult, SolutionFound,
+    Star, SteadyStateEvolver, StopCondition, StopWhen,
 };
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
-pub use crate::island::{
-    Clockwise, FullyConnected, Hypercube, IslandView, Islands, MetaMigration, Migrator,
-    RandomAssignment, RandomGraph, Star,
-};
 pub use crate::minimize::minimize;
 pub use crate::multiobjective::{
     FrontSelector, MultiObjectiveEvolver, ParetoSurvival, ParetoTournament,
@@ -156,7 +151,6 @@ pub use crate::operators::{
     PrefixOrder, Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
     StochasticUniversal, Survival, Swap, Tournament, Truncation, Uniform,
 };
-pub use crate::steady_state::SteadyStateEvolver;
 
 /// The common imports for using talgene: `use talgene::prelude::*;`.
 ///
@@ -167,16 +161,13 @@ pub mod prelude {
     pub use crate::converge::{AdaptiveRates, average_hamming_distance};
     pub use crate::encoding::{Bits, Floats, Permutation};
     pub use crate::engine::{
-        Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
-        ParetoGeneration, ParetoRunResult, ParetoStopCondition, RunResult, SolutionFound,
-        StopCondition, StopWhen,
+        Clockwise, Evolver, FitnessTarget, FullyConnected, Generation, Hypercube, IslandView,
+        Islands, MaxEvaluations, MaxGenerations, MetaMigration, Migrator, NoImprovement,
+        ParetoGeneration, ParetoRunResult, ParetoStopCondition, RandomAssignment, RandomGraph,
+        RunResult, SolutionFound, Star, SteadyStateEvolver, StopCondition, StopWhen,
     };
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
-    pub use crate::island::{
-        Clockwise, FullyConnected, Hypercube, IslandView, Islands, MetaMigration, Migrator,
-        RandomAssignment, RandomGraph, Star,
-    };
     pub use crate::minimize::minimize;
     pub use crate::multiobjective::{
         FrontSelector, MultiObjectiveEvolver, ParetoSurvival, ParetoTournament,
@@ -188,7 +179,6 @@ pub mod prelude {
         PrefixOrder, Random, Redraw, Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint,
         StochasticUniversal, Survival, Swap, Tournament, Truncation, Uniform,
     };
-    pub use crate::steady_state::SteadyStateEvolver;
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};
 }

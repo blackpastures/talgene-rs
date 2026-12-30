@@ -195,7 +195,8 @@ impl<G: Genome, O> Population<G, O> {
 
     /// Replace the individual at `index` with `individual`.
     ///
-    /// Used by migration ([`crate::island`]) to inject immigrants into a
+    /// Used by migration ([`Migrator`](crate::engine::Migrator)) to inject
+    /// immigrants into a
     /// population. The replacement carries its own cached objective, which
     /// stays valid because the objective is a pure function of the genome.
     ///

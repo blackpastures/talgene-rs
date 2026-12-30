@@ -58,12 +58,21 @@
 mod core;
 mod evolver;
 mod generation;
+mod islands;
+mod migration;
 mod result;
+mod steady_state;
 mod stop;
 
 pub use evolver::Evolver;
 pub use generation::{Generation, ParetoGeneration};
+pub use islands::Islands;
+pub use migration::{
+    Clockwise, FullyConnected, Hypercube, IslandView, MetaMigration, Migrator, RandomAssignment,
+    RandomGraph, Star,
+};
 pub use result::{ParetoRunResult, RunResult};
+pub use steady_state::SteadyStateEvolver;
 pub use stop::{
     FitnessTarget, MaxEvaluations, MaxGenerations, NoImprovement, ParetoStopCondition,
     SolutionFound, StopCondition, StopWhen,
