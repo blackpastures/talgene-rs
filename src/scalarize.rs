@@ -6,7 +6,7 @@
 //! criteria up front into a single fitness and run an ordinary single-objective
 //! [`Evolver`](crate::Evolver). When the objectives genuinely conflict and you
 //! want the whole trade-off surface instead of one compromise, reach for the
-//! native Pareto machinery in [`crate::multiobjective`] instead. Two standard
+//! native Pareto machinery in [`crate::pareto`] instead. Two standard
 //! scalarization combinations are provided:
 //!
 //! - [`weighted_sum`]: a weighted linear combination of several objectives.
@@ -58,7 +58,7 @@ use std::fmt;
 /// `fitness(g) = Σᵢ weights[i] · objectives[i](g)`. Objectives follow
 /// talgene's maximize convention: a larger objective value should mean a
 /// better genome. To fold in a minimization objective, negate it first (see
-/// [`minimize`](crate::minimize)) or give its weight a sign that reflects the
+/// [`minimize`](crate::minimize::minimize)) or give its weight a sign that reflects the
 /// trade-off.
 ///
 /// `objectives` and `weights` are paired by index, so they must have the same

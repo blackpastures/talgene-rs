@@ -36,13 +36,13 @@
 
 use rand::Rng;
 
-use crate::evolve::{
+use crate::engine::{
     FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement, RunResult,
     SolutionFound, StopCondition,
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operators::{Crossover, Mutator, Selector, Tournament};
+use crate::operator::{Crossover, Mutator, Selector, Tournament};
 use crate::sampling::sample_indices;
 
 /// Which members of the population a steady-state step replaces with its
@@ -337,7 +337,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     }
 
     /// Stop once the best fitness ever seen reaches `target` (a
-    /// maximization target; wrap with [`minimize`](crate::minimize) for
+    /// maximization target; wrap with [`minimize`](crate::minimize::minimize) for
     /// minimization problems).
     ///
     /// # Panics
@@ -675,7 +675,7 @@ mod tests {
     use super::*;
     use crate::encoding::Bits;
     use crate::genome::Seq;
-    use crate::operators::{BitFlip, Random, SinglePoint, Tournament};
+    use crate::operator::{BitFlip, Random, SinglePoint, Tournament};
 
     fn onemax(g: &Bits) -> f64 {
         g.count_ones() as f64

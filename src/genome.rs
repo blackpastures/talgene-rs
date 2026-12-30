@@ -1,7 +1,7 @@
 //! Core genetic-representation traits.
 //!
 //! A genome in talgene is plain data: it carries no evolution logic of its own.
-//! Behaviour comes from operators ([`crate::operators`]) acting on genomes
+//! Behaviour comes from operators ([`crate::operator`]) acting on genomes
 //! through small capability traits:
 //!
 //! - [`Genome`]: the base marker. Anything cloneable and shareable across
@@ -13,7 +13,7 @@
 //!   mutation.
 //! - [`Repairable`]: opt-in capability for genomes that can draw their
 //!   own random genes and restore their invariants. Unlocks the
-//!   [`Redraw`](crate::operators::Redraw) mutator.
+//!   [`Redraw`](crate::operator::Redraw) mutator.
 //!
 //! # Implementing a custom genome
 //!
@@ -76,7 +76,7 @@ pub trait Seq: Genome {
 
 /// A genome with random-access bits.
 ///
-/// Unlocks bit-oriented mutation (e.g. [`crate::operators::BitFlip`]).
+/// Unlocks bit-oriented mutation (e.g. [`crate::operator::BitFlip`]).
 pub trait BitGenome: Genome {
     /// Number of bits.
     fn len(&self) -> usize;
@@ -113,7 +113,7 @@ pub trait BitGenome: Genome {
 ///
 /// Two things hang off this trait:
 ///
-/// - the [`Redraw`](crate::operators::Redraw) mutator, which replaces
+/// - the [`Redraw`](crate::operator::Redraw) mutator, which replaces
 ///   one uniformly chosen gene with a freshly drawn random value;
 /// - engine-side repair of user genomes with structural invariants, via
 ///   [`Seq::from_genes`]-aware sequencing.
@@ -169,13 +169,13 @@ pub trait Repairable: Seq {
     /// # Panics
     ///
     /// May panic on degenerate (e.g. empty) genomes; the
-    /// [`Redraw`](crate::operators::Redraw) mutator never calls this on an
+    /// [`Redraw`](crate::operator::Redraw) mutator never calls this on an
     /// empty genome.
     fn random_gene<R: Rng + ?Sized>(&self, rng: &mut R) -> Self::Gene;
 
     /// Restore a gene sequence's invariants in place.
     ///
-    /// Called by the [`Redraw`](crate::operators::Redraw) mutator before
+    /// Called by the [`Redraw`](crate::operator::Redraw) mutator before
     /// the genome is rebuilt, so the sequence must satisfy
     /// [`Seq::from_genes`]'s contract when this returns. The default is a
     /// no-op, correct for genomes whose genes are valid in isolation.

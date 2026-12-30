@@ -11,7 +11,8 @@
 //! cargo run --example pareto
 //! ```
 
-use talgene::multiobjective::{MultiObjectiveEvolver, ParetoTournament};
+use talgene::engine::MultiObjectiveEvolver;
+use talgene::operator::ParetoTournament;
 use talgene::prelude::*;
 
 /// The two objectives as (set bits, adjacent `11` pairs), counted

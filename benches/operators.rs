@@ -230,7 +230,7 @@ fn bench_pareto(c: &mut Criterion) {
         let objectives: Vec<Vec<f64>> = all_on_front[..n].to_vec();
         group.bench_function(format!("front_indices_2obj_n{n}"), |b| {
             b.iter(|| {
-                black_box(talgene::multiobjective::pareto_front_indices(black_box(
+                black_box(talgene::pareto::pareto_front_indices(black_box(
                     &objectives,
                 )))
             });

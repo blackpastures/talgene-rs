@@ -31,11 +31,19 @@
 //!   rank, scale-free selective pressure.
 //! - [`Neighborhood`]: fittest of a geometric neighbourhood of a random
 //!   individual, for local exploitation and cluster diversity.
+//!
+//! Two built-ins rank vector objectives (`Vec<f64>`) by dominance
+//! instead of a scalar fitness:
+//!
+//! - [`ParetoTournament`]: `size` random contenders, a random one of
+//!   those on the contestants' Pareto front.
+//! - [`FrontSelector`]: uniform pick among the population's Pareto front.
 
 use rand::Rng;
 
 use crate::genome::{Genome, Seq};
 use crate::individual::{Individual, Population};
+use crate::pareto::{pareto_front_indices_refs, pareto_front_of};
 use crate::sampling::sample_indices;
 
 /// Chooses one parent individual from a population.
@@ -45,9 +53,8 @@ use crate::sampling::sample_indices;
 /// `Box<dyn Selector<G, R> + Send + Sync>`.
 ///
 /// The objective type `O` defaults to `f64` (the scalar case). The
-/// multi-objective built-ins [`ParetoTournament`](crate::multiobjective::ParetoTournament) and
-/// [`FrontSelector`](crate::multiobjective::FrontSelector) implement
-/// `Selector<G, R, Vec<f64>>`.
+/// multi-objective built-ins [`ParetoTournament`] and [`FrontSelector`]
+/// implement `Selector<G, R, Vec<f64>>`.
 pub trait Selector<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
     /// Select one individual from `population`.
     fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O>;
@@ -572,6 +579,82 @@ fn weighted_index_f<R: Rng + ?Sized>(
     len - 1
 }
 
+/// Pareto tournament selection: pick `size` random contenders, then a random
+/// one of those on the contestants' Pareto front.
+///
+/// This is the multi-objective analogue of [`Tournament`](crate::operator::Tournament): larger `size`
+/// increases selection pressure. A tournament of one contestant degenerates to
+/// a uniform pick (a single point is always on its own front).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParetoTournament {
+    size: usize,
+}
+
+impl ParetoTournament {
+    /// Create a Pareto tournament selector drawing `size` contenders per pick.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `size < 1`.
+    #[must_use]
+    pub const fn new(size: usize) -> Self {
+        assert!(size >= 1, "tournament size must be at least 1");
+        Self { size }
+    }
+
+    /// Number of contenders per draw.
+    #[must_use]
+    pub const fn size(&self) -> usize {
+        self.size
+    }
+}
+
+impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoTournament {
+    fn select<'a>(
+        &self,
+        population: &'a Population<G, Vec<f64>>,
+        rng: &mut R,
+    ) -> &'a Individual<G, Vec<f64>> {
+        let individuals = population.individuals();
+        let len = individuals.len();
+        // `size` distinct contenders, clamped to the population size.
+        let k = self.size.min(len);
+        let contestants = sample_indices(rng, len, k);
+        // Borrowed objective slices: no per-contestant clone, the front
+        // computation only reads.
+        let objectives: Vec<&[f64]> = contestants
+            .iter()
+            .map(|&idx| individuals[idx].objective().as_slice())
+            .collect();
+        // Pareto front within the contenders (local indices `0..k`); a single
+        // non-dominated point always remains, so the front is never empty.
+        let front = pareto_front_indices_refs(&objectives);
+        let pick = front[rng.random_range(0..front.len())];
+        &individuals[contestants[pick]]
+    }
+}
+
+/// Uniform selection from the population's Pareto front.
+///
+/// Picks uniformly among the individuals on the current front. When every
+/// individual is non-dominated this is exactly uniform
+/// [`Random`](crate::operator::Random) selection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrontSelector;
+
+impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for FrontSelector {
+    fn select<'a>(
+        &self,
+        population: &'a Population<G, Vec<f64>>,
+        rng: &mut R,
+    ) -> &'a Individual<G, Vec<f64>> {
+        let individuals = population.individuals();
+        let front = pareto_front_of(population);
+        let pick = front[rng.random_range(0..front.len())];
+        &individuals[pick]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // Tests use fixed seeds and exactly representable values, so strict
@@ -872,5 +955,73 @@ mod tests {
             let f = *sel.select(&pop, &mut rng).objective();
             assert!(f.is_finite());
         }
+    }
+
+    /// Objective vectors of [`mixed_pop`]'s three front members.
+    const FRONT_OBJECTIVES: [[f64; 2]; 3] = [[3.0, 1.0], [2.0, 2.0], [1.0, 3.0]];
+
+    /// A population whose Pareto front is indices 0, 1, 2 (mutually
+    /// non-dominated); indices 3 and 4 are dominated by all three.
+    fn mixed_pop() -> Population<Bits, Vec<f64>> {
+        Population::new(vec![
+            Individual::new(
+                Bits::from_bools(&[true, false, false, false]),
+                vec![3.0, 1.0],
+            ),
+            Individual::new(
+                Bits::from_bools(&[true, true, false, false]),
+                vec![2.0, 2.0],
+            ),
+            Individual::new(Bits::from_bools(&[true, true, true, false]), vec![1.0, 3.0]),
+            Individual::new(
+                Bits::from_bools(&[false, false, false, false]),
+                vec![1.0, 1.0],
+            ),
+            Individual::new(Bits::new(0), vec![0.5, 0.5]),
+        ])
+    }
+
+    /// Whether `obj` is one of [`FRONT_OBJECTIVES`].
+    fn is_front_member(obj: &[f64]) -> bool {
+        FRONT_OBJECTIVES.iter().any(|front| *front == obj)
+    }
+
+    #[test]
+    fn pareto_tournament_full_population_picks_a_front_member() {
+        // With every individual a contestant, the contenders' front is the
+        // whole-population front, so the winner is always a front member.
+        let pop = mixed_pop();
+        let mut rng = StdRng::seed_from_u64(1);
+        let sel = ParetoTournament::new(pop.len());
+        for _ in 0..64 {
+            let picked = sel.select(&pop, &mut rng);
+            assert!(
+                is_front_member(picked.objective()),
+                "picked {:?} must be a front member",
+                picked.objective()
+            );
+        }
+    }
+
+    #[test]
+    fn front_selector_picks_a_front_member() {
+        let pop = mixed_pop();
+        let mut rng = StdRng::seed_from_u64(2);
+        let sel = FrontSelector;
+        for _ in 0..64 {
+            let picked = sel.select(&pop, &mut rng);
+            assert!(is_front_member(picked.objective()));
+        }
+    }
+
+    #[test]
+    fn pareto_tournament_size_is_recorded() {
+        assert_eq!(ParetoTournament::new(5).size(), 5);
+    }
+
+    #[test]
+    #[should_panic(expected = "at least 1")]
+    fn pareto_tournament_zero_panics() {
+        let _ = ParetoTournament::new(0);
     }
 }

@@ -8,7 +8,7 @@ use crate::genome::{Genome, Seq};
 ///
 /// Bounds are not stored: [`Self::random_range`] seeds genes inside
 /// `[lo, hi)`, but operators such as
-/// [`Gaussian`](crate::operators::Gaussian) mutation may push genes outside
+/// [`Gaussian`](crate::operator::Gaussian) mutation may push genes outside
 /// any domain. Handle out-of-domain values in the fitness function (penalty
 /// method) or clamp them explicitly; see the `scalarize` module.
 ///

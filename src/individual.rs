@@ -11,14 +11,14 @@ use crate::genome::Genome;
 /// The objective type `O` defaults to `f64`, the scalar, single-objective
 /// case talgene has always had. Pass a vector type (e.g. `Vec<f64>`) to carry
 /// several objectives for native multi-objective search (see
-/// [`crate::multiobjective`]).
+/// [`crate::pareto`]).
 ///
 /// The objective is computed once (at construction or evaluation) and
 /// cached: selection, elitism and comparisons never re-evaluate the objective
 /// function.
 ///
 /// For the scalar case (`O = f64`) higher is always better (for minimization
-/// problems, negate the objective, see [`crate::minimize`]), and [`Ord`] is
+/// problems, negate the objective, see [`crate::minimize::minimize`]), and [`Ord`] is
 /// derived from it (descending: the fittest sorts last in ascending order,
 /// i.e. `sort()` puts the best individual at the end). `NaN` objectives
 /// compare as equal. Vector objectives have no total order; use the Pareto
@@ -106,7 +106,7 @@ impl<G: Genome> Ord for Individual<G, f64> {
 /// Ranking helpers ([`Self::fittest`], [`Self::worst`], [`Self::best_fitness`],
 /// …) exist only for the scalar `O = f64` case, where a total order is
 /// meaningful. Vector objectives are ranked with the Pareto utilities in
-/// [`crate::multiobjective`].
+/// [`crate::pareto`].
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Population<G: Genome, O = f64> {
@@ -195,7 +195,8 @@ impl<G: Genome, O> Population<G, O> {
 
     /// Replace the individual at `index` with `individual`.
     ///
-    /// Used by migration ([`crate::island`]) to inject immigrants into a
+    /// Used by migration ([`Migrator`](crate::engine::Migrator)) to inject
+    /// immigrants into a
     /// population. The replacement carries its own cached objective, which
     /// stays valid because the objective is a pure function of the genome.
     ///
