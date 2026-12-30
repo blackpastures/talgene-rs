@@ -252,11 +252,11 @@ Any combination of conditions stops the run as soon as one fires:
 - `stop_on_stagnation(limit)`: no improvement for `limit` generations.
 - `stop_on_solution()` with `solution_when(pred)`: the answer you define.
 - `stop_when(StopWhen::new(..))`: any predicate over the generation
-  (`ParetoGeneration` for vector objectives).
+  (`MultiObjectiveGeneration` for vector objectives).
 
 `run()` returns a `RunResult`: the best individual ever seen (`best()`),
 the number of generations and evaluations it took, and the elapsed time.
-A multi-objective run returns a `ParetoRunResult` instead: the same
+A multi-objective run returns a `MultiObjectiveRunResult` instead: the same
 counters, plus the final Pareto front (`front()`).
 
 ## Performance notes
@@ -304,7 +304,7 @@ Two build-level knobs move the needle more than anything else:
   [`MultiObjectiveEvolver`](https://github.com/blackpastures/talgene-rs/blob/main/src/engine/multi_objective.rs)
   carries a vector objective and preserves the Pareto front of
   non-dominated solutions instead of ranking by a single number.
-  Iterations yield `ParetoGeneration`s and `run` returns the final front.
+  Iterations yield `MultiObjectiveGeneration`s and `run` returns the final front.
 
 ## Examples
 

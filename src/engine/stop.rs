@@ -1,9 +1,9 @@
 //! Termination conditions: the [`StopCondition`] and
-//! [`ParetoStopCondition`] traits, plus the built-in conditions.
+//! [`MultiObjectiveStopCondition`] traits, plus the built-in conditions.
 
 use crate::genome::Genome;
 
-use super::generation::{Generation, ParetoGeneration};
+use super::generation::{Generation, MultiObjectiveGeneration};
 
 /// A termination condition checked after every scalar generation.
 ///
@@ -14,7 +14,7 @@ use super::generation::{Generation, ParetoGeneration};
 ///
 /// The kind-agnostic conditions ([`MaxGenerations`], [`MaxEvaluations`],
 /// [`SolutionFound`], [`StopWhen`]) also implement
-/// [`ParetoStopCondition`] for multi-objective search; conditions built
+/// [`MultiObjectiveStopCondition`] for multi-objective search; conditions built
 /// on the scalar summary ([`FitnessTarget`], [`NoImprovement`]) are
 /// scalar-only.
 pub trait StopCondition<G: Genome>: Send + Sync {
@@ -24,7 +24,7 @@ pub trait StopCondition<G: Genome>: Send + Sync {
 
 /// A termination condition checked after every multi-objective generation.
 ///
-/// The [`ParetoGeneration`] counterpart of [`StopCondition`]: composable
+/// The [`MultiObjectiveGeneration`] counterpart of [`StopCondition`]: composable
 /// in the same way, checked by the multi-objective engines
 /// ([`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver),
 /// [`MultiObjectiveIslands`](crate::engine::MultiObjectiveIslands)). The
@@ -32,9 +32,9 @@ pub trait StopCondition<G: Genome>: Send + Sync {
 /// [`SolutionFound`], [`StopWhen`]) implement both traits; conditions
 /// built on the scalar summary ([`FitnessTarget`], [`NoImprovement`]) do
 /// not.
-pub trait ParetoStopCondition<G: Genome>: Send + Sync {
+pub trait MultiObjectiveStopCondition<G: Genome>: Send + Sync {
     /// Whether evolution must stop after `generation`.
-    fn stop(&self, generation: &ParetoGeneration<G>) -> bool;
+    fn stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool;
 }
 
 /// Stop after `max` generations (including the starting population).
@@ -68,8 +68,8 @@ impl<G: Genome> StopCondition<G> for MaxGenerations {
     }
 }
 
-impl<G: Genome> ParetoStopCondition<G> for MaxGenerations {
-    fn stop(&self, generation: &ParetoGeneration<G>) -> bool {
+impl<G: Genome> MultiObjectiveStopCondition<G> for MaxGenerations {
+    fn stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
         generation.index() + 1 >= self.max
     }
 }
@@ -165,8 +165,8 @@ impl<G: Genome> StopCondition<G> for MaxEvaluations {
     }
 }
 
-impl<G: Genome> ParetoStopCondition<G> for MaxEvaluations {
-    fn stop(&self, generation: &ParetoGeneration<G>) -> bool {
+impl<G: Genome> MultiObjectiveStopCondition<G> for MaxEvaluations {
+    fn stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
         generation.evaluations() >= self.max
     }
 }
@@ -182,8 +182,8 @@ impl<G: Genome> StopCondition<G> for SolutionFound {
     }
 }
 
-impl<G: Genome> ParetoStopCondition<G> for SolutionFound {
-    fn stop(&self, generation: &ParetoGeneration<G>) -> bool {
+impl<G: Genome> MultiObjectiveStopCondition<G> for SolutionFound {
+    fn stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
         generation.has_solution()
     }
 }
@@ -223,11 +223,11 @@ where
     }
 }
 
-impl<G: Genome, F> ParetoStopCondition<G> for StopWhen<F>
+impl<G: Genome, F> MultiObjectiveStopCondition<G> for StopWhen<F>
 where
-    F: Fn(&ParetoGeneration<G>) -> bool + Send + Sync,
+    F: Fn(&MultiObjectiveGeneration<G>) -> bool + Send + Sync,
 {
-    fn stop(&self, generation: &ParetoGeneration<G>) -> bool {
+    fn stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
         (self.pred)(generation)
     }
 }

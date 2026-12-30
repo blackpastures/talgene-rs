@@ -59,10 +59,10 @@
 //! # Design notes
 //!
 //! The island model splits the same way the engines do: iterations
-//! yield [`ParetoGeneration`](crate::engine::ParetoGeneration)s carrying
+//! yield [`MultiObjectiveGeneration`](crate::engine::MultiObjectiveGeneration)s carrying
 //! the front of the merged population, `run` returns a
-//! [`ParetoRunResult`](crate::engine::ParetoRunResult) owning the final
-//! front, and termination takes [`ParetoStopCondition`](crate::engine::ParetoStopCondition)s.
+//! [`MultiObjectiveRunResult`](crate::engine::MultiObjectiveRunResult) owning the final
+//! front, and termination takes [`MultiObjectiveStopCondition`](crate::engine::MultiObjectiveStopCondition)s.
 //! Vector search tracks no best-ever individual (there is no total
 //! order), so there are no stagnation shorthands either.
 //!
@@ -81,8 +81,8 @@ use rand::Rng;
 use rand::SeedableRng;
 
 use crate::engine::{
-    MaxGenerations, MultiObjectiveEvolver, ParetoGeneration, ParetoRunResult, ParetoStopCondition,
-    SolutionFound,
+    MaxGenerations, MultiObjectiveEvolver, MultiObjectiveGeneration, MultiObjectiveRunResult,
+    MultiObjectiveStopCondition, SolutionFound,
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
@@ -97,9 +97,9 @@ use super::migration::{IslandView, Migrator};
 /// by a [`Migrator`].
 ///
 /// The multi-objective counterpart of [`Islands`](crate::engine::Islands):
-/// iterations yield merged [`ParetoGeneration`]s carrying the front of
+/// iterations yield merged [`MultiObjectiveGeneration`]s carrying the front of
 /// the pooled population, and [`run`](Self::run) returns a
-/// [`ParetoRunResult`] owning the final front. Each island's migration
+/// [`MultiObjectiveRunResult`] owning the final front. Each island's migration
 /// donor is a uniformly random member of its Pareto front; see the
 /// module docs for the migration semantics.
 ///
@@ -108,7 +108,7 @@ use super::migration::{IslandView, Migrator};
 /// be [`Clone`], as every closure capturing cloneable data is), and its
 /// own operator configuration via [`configure`](Self::configure).
 ///
-/// The island model is an [`Iterator`] of merged [`ParetoGeneration`]s:
+/// The island model is an [`Iterator`] of merged [`MultiObjectiveGeneration`]s:
 /// generation 0 is the initial split, every later generation shows all
 /// islands after one synchronized step (post-migration when a round was
 /// due). Termination conditions see the merged view, so
@@ -120,7 +120,7 @@ pub struct MultiObjectiveIslands<G: Genome, F, R: Rng + SeedableRng> {
     migration_period: usize,
     /// Master RNG, kept for migration draws (the islands have their own).
     rng: R,
-    conditions: Vec<Box<dyn ParetoStopCondition<G> + Send + Sync>>,
+    conditions: Vec<Box<dyn MultiObjectiveStopCondition<G> + Send + Sync>>,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
     index: usize,
@@ -239,13 +239,13 @@ impl<G: Genome, F, R: Rng + SeedableRng> MultiObjectiveIslands<G, F, R> {
     /// generation after every synchronized step. The run stops as soon as
     /// any condition fires.
     ///
-    /// Any [`ParetoStopCondition`](crate::engine::ParetoStopCondition)
-    /// over Pareto generations works, including a
-    /// [`StopWhen`](crate::engine::StopWhen) closure.
+    /// Any [`MultiObjectiveStopCondition`](crate::engine::MultiObjectiveStopCondition)
+    /// works, including a [`StopWhen`](crate::engine::StopWhen)
+    /// closure over the merged generations.
     #[must_use]
     pub fn stop_when<C>(mut self, condition: C) -> Self
     where
-        C: ParetoStopCondition<G> + Send + Sync + 'static,
+        C: MultiObjectiveStopCondition<G> + Send + Sync + 'static,
     {
         self.conditions.push(Box::new(condition));
         self
@@ -264,7 +264,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> MultiObjectiveIslands<G, F, R> {
     }
 
     /// Mark individuals satisfying `pred` as solutions: merged generations
-    /// containing at least one report [`ParetoGeneration::has_solution`]
+    /// containing at least one report [`MultiObjectiveGeneration::has_solution`]
     /// `true`, and [`stop_on_solution`](Self::stop_on_solution) then stops
     /// the run.
     #[must_use]
@@ -289,10 +289,10 @@ impl<G: Genome, F, R: Rng + SeedableRng> MultiObjectiveIslands<G, F, R> {
     }
 
     /// Merge the islands' current populations into one
-    /// [`ParetoGeneration`], computing the front of the pooled population
+    /// [`MultiObjectiveGeneration`], computing the front of the pooled population
     /// and checking the termination conditions. Vector search has no
     /// best-ever tracking: there is no total order to track.
-    fn merged_generation(&mut self) -> ParetoGeneration<G> {
+    fn merged_generation(&mut self) -> MultiObjectiveGeneration<G> {
         let mut individuals =
             Vec::with_capacity(self.evolvers.iter().map(|ev| ev.population().len()).sum());
         for ev in &self.evolvers {
@@ -312,7 +312,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> MultiObjectiveIslands<G, F, R> {
             .iter()
             .map(MultiObjectiveEvolver::evaluations)
             .sum();
-        let generation = ParetoGeneration::new(
+        let generation = MultiObjectiveGeneration::new(
             self.index,
             // The merged population is newly built and owned solely by
             // this generation; the islands keep their own populations.
@@ -365,7 +365,7 @@ where
 {
     /// Advance every island by one generation, migrating when due, and
     /// return the merged generation.
-    fn step(&mut self) -> ParetoGeneration<G> {
+    fn step(&mut self) -> MultiObjectiveGeneration<G> {
         // The seed repair pass (if a hook is configured) must run before
         // generation 0 is merged and before the first breeding step, so
         // malformed seeds never reach the merged population.
@@ -399,9 +399,9 @@ where
     ///
     /// Never panics on its own, but loops forever if no termination
     /// condition was configured.
-    pub fn run(mut self) -> ParetoRunResult<G> {
+    pub fn run(mut self) -> MultiObjectiveRunResult<G> {
         let started = self.started;
-        let mut last: Option<ParetoGeneration<G>> = None;
+        let mut last: Option<MultiObjectiveGeneration<G>> = None;
         while !self.finished {
             last = Some(self.step());
         }
@@ -416,7 +416,7 @@ where
             .iter()
             .map(MultiObjectiveEvolver::evaluations)
             .sum();
-        ParetoRunResult::new(
+        MultiObjectiveRunResult::new(
             generation,
             front,
             self.index,
@@ -431,7 +431,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Iterator for MultiObjectiveIslands<G, F
 where
     F: Fn(&G) -> Vec<f64>,
 {
-    type Item = ParetoGeneration<G>;
+    type Item = MultiObjectiveGeneration<G>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.finished {
@@ -449,7 +449,7 @@ where
 {
     /// Advance every island by one generation in parallel (rayon),
     /// migrating when due, and return the merged generation.
-    fn step(&mut self) -> ParetoGeneration<G> {
+    fn step(&mut self) -> MultiObjectiveGeneration<G> {
         // The seed repair pass (if a hook is configured) must run before
         // generation 0 is merged and before the first breeding step, so
         // malformed seeds never reach the merged population.
@@ -476,9 +476,9 @@ where
     ///
     /// Never panics on its own, but loops forever if no termination
     /// condition was configured.
-    pub fn run(mut self) -> ParetoRunResult<G> {
+    pub fn run(mut self) -> MultiObjectiveRunResult<G> {
         let started = self.started;
-        let mut last: Option<ParetoGeneration<G>> = None;
+        let mut last: Option<MultiObjectiveGeneration<G>> = None;
         while !self.finished {
             last = Some(self.step());
         }
@@ -493,7 +493,7 @@ where
             .iter()
             .map(MultiObjectiveEvolver::evaluations)
             .sum();
-        ParetoRunResult::new(
+        MultiObjectiveRunResult::new(
             generation,
             front,
             self.index,
@@ -509,7 +509,7 @@ where
     F: Fn(&G) -> Vec<f64> + Send + Sync,
     R: Send,
 {
-    type Item = ParetoGeneration<G>;
+    type Item = MultiObjectiveGeneration<G>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.finished {

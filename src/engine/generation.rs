@@ -1,5 +1,5 @@
 //! Generation snapshots: [`Generation`] for scalar runs,
-//! [`ParetoGeneration`] for multi-objective runs.
+//! [`MultiObjectiveGeneration`] for multi-objective runs.
 
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ use crate::individual::{Individual, Population};
 /// seen, the stagnation counter, the number of fitness evaluations spent
 /// so far and whether any individual satisfied the
 /// [`solution_when`](crate::engine::Evolver::solution_when) predicate.
-/// Multi-objective search yields [`ParetoGeneration`]s instead.
+/// Multi-objective search yields [`MultiObjectiveGeneration`]s instead.
 #[derive(Clone, Debug)]
 pub struct Generation<G: Genome> {
     index: usize,
@@ -123,7 +123,7 @@ impl<G: Genome> Generation<G> {
 /// `solution_when` predicate. Scalar search yields [`Generation`]s
 /// instead.
 #[derive(Clone, Debug)]
-pub struct ParetoGeneration<G: Genome> {
+pub struct MultiObjectiveGeneration<G: Genome> {
     index: usize,
     // Shared with the engine that produced this generation: handing the
     // population over costs a refcount bump instead of a deep clone.
@@ -134,7 +134,7 @@ pub struct ParetoGeneration<G: Genome> {
     front: Vec<usize>,
 }
 
-impl<G: Genome> ParetoGeneration<G> {
+impl<G: Genome> MultiObjectiveGeneration<G> {
     /// Crate-internal constructor for front-reporting engines
     /// (multi-objective evolution, the vector island model).
     pub(crate) fn new(

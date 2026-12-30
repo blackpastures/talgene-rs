@@ -73,7 +73,7 @@
 //!   [`FrontSelector`] selectors, [`ParetoSurvival`] front preservation and
 //!   [`dominates`](pareto::dominates) /
 //!   [`pareto_front`](pareto::pareto_front) utilities. Iterations
-//!   yield [`ParetoGeneration`]s and `run` returns a [`ParetoRunResult`].
+//!   yield [`MultiObjectiveGeneration`]s and `run` returns a [`MultiObjectiveRunResult`].
 //!
 //! ## Encodings
 //!
@@ -135,9 +135,9 @@ pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::engine::{
     Clockwise, Evolver, FitnessTarget, FullyConnected, Generation, Hypercube, IslandView, Islands,
     MaxEvaluations, MaxGenerations, MetaMigration, Migrator, MultiObjectiveEvolver,
-    MultiObjectiveIslands, NoImprovement, ParetoGeneration, ParetoRunResult, ParetoStopCondition,
-    RandomAssignment, RandomGraph, RunResult, SolutionFound, Star, SteadyStateEvolver,
-    StopCondition, StopWhen,
+    MultiObjectiveGeneration, MultiObjectiveIslands, MultiObjectiveRunResult,
+    MultiObjectiveStopCondition, NoImprovement, RandomAssignment, RandomGraph, RunResult,
+    SolutionFound, Star, SteadyStateEvolver, StopCondition, StopWhen,
 };
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
@@ -162,9 +162,9 @@ pub mod prelude {
     pub use crate::engine::{
         Clockwise, Evolver, FitnessTarget, FullyConnected, Generation, Hypercube, IslandView,
         Islands, MaxEvaluations, MaxGenerations, MetaMigration, Migrator, MultiObjectiveEvolver,
-        MultiObjectiveIslands, NoImprovement, ParetoGeneration, ParetoRunResult,
-        ParetoStopCondition, RandomAssignment, RandomGraph, RunResult, SolutionFound, Star,
-        SteadyStateEvolver, StopCondition, StopWhen,
+        MultiObjectiveGeneration, MultiObjectiveIslands, MultiObjectiveRunResult,
+        MultiObjectiveStopCondition, NoImprovement, RandomAssignment, RandomGraph, RunResult,
+        SolutionFound, Star, SteadyStateEvolver, StopCondition, StopWhen,
     };
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};

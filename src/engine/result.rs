@@ -1,4 +1,4 @@
-//! Run outcomes: [`RunResult`] for scalar runs and [`ParetoRunResult`]
+//! Run outcomes: [`RunResult`] for scalar runs and [`MultiObjectiveRunResult`]
 //! for multi-objective runs, produced by the engines' `run` methods.
 
 use std::time::Duration;
@@ -6,7 +6,7 @@ use std::time::Duration;
 use crate::genome::Genome;
 use crate::individual::Individual;
 
-use super::generation::{Generation, ParetoGeneration};
+use super::generation::{Generation, MultiObjectiveGeneration};
 
 /// The outcome of a completed scalar run
 /// ([`Evolver::run`](crate::engine::Evolver::run)).
@@ -14,7 +14,7 @@ use super::generation::{Generation, ParetoGeneration};
 /// Carries the last generation, the best individual ever seen
 /// ([`best`](Self::best)), the generation count, the objective evaluations
 /// spent and the wall-clock duration. Multi-objective runs yield
-/// [`ParetoRunResult`]s instead.
+/// [`MultiObjectiveRunResult`]s instead.
 #[derive(Clone, Debug)]
 pub struct RunResult<G: Genome> {
     generation: Generation<G>,
@@ -96,20 +96,20 @@ impl<G: Genome> RunResult<G> {
 /// evaluations spent and the wall-clock duration. Scalar runs yield
 /// [`RunResult`]s instead.
 #[derive(Clone, Debug)]
-pub struct ParetoRunResult<G: Genome> {
-    generation: ParetoGeneration<G>,
+pub struct MultiObjectiveRunResult<G: Genome> {
+    generation: MultiObjectiveGeneration<G>,
     front: Vec<Individual<G, Vec<f64>>>,
     generations_run: usize,
     evaluations: usize,
     elapsed: Duration,
 }
 
-impl<G: Genome> ParetoRunResult<G> {
+impl<G: Genome> MultiObjectiveRunResult<G> {
     /// Crate-internal constructor for front-reporting engines
     /// (multi-objective evolution, the vector island model): no best
     /// individual, the front carries the run's result.
     pub(crate) fn new(
-        generation: ParetoGeneration<G>,
+        generation: MultiObjectiveGeneration<G>,
         front: Vec<Individual<G, Vec<f64>>>,
         generations_run: usize,
         evaluations: usize,
@@ -126,13 +126,13 @@ impl<G: Genome> ParetoRunResult<G> {
 
     /// The last generation produced.
     #[must_use]
-    pub const fn generation(&self) -> &ParetoGeneration<G> {
+    pub const fn generation(&self) -> &MultiObjectiveGeneration<G> {
         &self.generation
     }
 
     /// Consume the result, returning the last generation.
     #[must_use]
-    pub fn into_generation(self) -> ParetoGeneration<G> {
+    pub fn into_generation(self) -> MultiObjectiveGeneration<G> {
         self.generation
     }
 
@@ -143,7 +143,7 @@ impl<G: Genome> ParetoRunResult<G> {
     }
 
     /// Objective evaluations the run spent (offspring only; see
-    /// [`ParetoGeneration::evaluations`]).
+    /// [`MultiObjectiveGeneration::evaluations`]).
     #[must_use]
     pub const fn evaluations(&self) -> usize {
         self.evaluations
