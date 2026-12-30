@@ -1,4 +1,4 @@
-//! The island model: several [`Evolver`](crate::evolve::Evolver)s ("islands") evolving independent
+//! The island model: several [`Evolver`](crate::engine::Evolver)s ("islands") evolving independent
 //! populations in lockstep, optionally exchanging their best individuals
 //! through a [`Migrator`] every [`migration_period`](Islands::migration_period)
 //! generations.

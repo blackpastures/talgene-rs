@@ -9,7 +9,7 @@ use crate::individual::Individual;
 use super::generation::{Generation, ParetoGeneration};
 
 /// The outcome of a completed scalar run
-/// ([`Evolver::run`](crate::evolve::Evolver::run)).
+/// ([`Evolver::run`](crate::engine::Evolver::run)).
 ///
 /// Carries the last generation, the best individual ever seen
 /// ([`best`](Self::best)), the generation count, the objective evaluations

@@ -36,7 +36,7 @@
 
 use rand::Rng;
 
-use crate::evolve::{
+use crate::engine::{
     FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement, RunResult,
     SolutionFound, StopCondition,
 };

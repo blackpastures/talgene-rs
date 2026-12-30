@@ -8,11 +8,11 @@ use crate::individual::{Individual, Population};
 
 /// A snapshot of one generation of scalar evolution.
 ///
-/// Yielded by the [`Evolver`](crate::evolve::Evolver) iterator. Carries
+/// Yielded by the [`Evolver`](crate::engine::Evolver) iterator. Carries
 /// the full population plus run-level context: the best individual ever
 /// seen, the stagnation counter, the number of fitness evaluations spent
 /// so far and whether any individual satisfied the
-/// [`solution_when`](crate::evolve::Evolver::solution_when) predicate.
+/// [`solution_when`](crate::engine::Evolver::solution_when) predicate.
 /// Multi-objective search yields [`ParetoGeneration`]s instead.
 #[derive(Clone, Debug)]
 pub struct Generation<G: Genome> {
@@ -72,7 +72,7 @@ impl<G: Genome> Generation<G> {
 
     /// Objective evaluations the engine had spent when this generation was
     /// produced (offspring only; the initial population is evaluated by the
-    /// caller or by [`Evolver::random`](crate::evolve::Evolver::random) and
+    /// caller or by [`Evolver::random`](crate::engine::Evolver::random) and
     /// is not counted).
     #[must_use]
     pub const fn evaluations(&self) -> usize {
@@ -80,7 +80,7 @@ impl<G: Genome> Generation<G> {
     }
 
     /// Whether at least one individual of this generation satisfied the
-    /// [`solution_when`](crate::evolve::Evolver::solution_when) predicate.
+    /// [`solution_when`](crate::engine::Evolver::solution_when) predicate.
     #[must_use]
     pub const fn has_solution(&self) -> bool {
         self.has_solution

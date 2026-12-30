@@ -121,7 +121,7 @@
 
 pub mod converge;
 pub mod encoding;
-pub mod evolve;
+pub mod engine;
 pub mod genome;
 pub mod individual;
 pub mod island;
@@ -134,7 +134,7 @@ pub mod steady_state;
 
 pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
-pub use crate::evolve::{
+pub use crate::engine::{
     Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
     ParetoGeneration, ParetoRunResult, ParetoStopCondition, RunResult, SolutionFound,
     StopCondition, StopWhen,
@@ -166,7 +166,7 @@ pub use crate::steady_state::SteadyStateEvolver;
 pub mod prelude {
     pub use crate::converge::{AdaptiveRates, average_hamming_distance};
     pub use crate::encoding::{Bits, Floats, Permutation};
-    pub use crate::evolve::{
+    pub use crate::engine::{
         Evolver, FitnessTarget, Generation, MaxEvaluations, MaxGenerations, NoImprovement,
         ParetoGeneration, ParetoRunResult, ParetoStopCondition, RunResult, SolutionFound,
         StopCondition, StopWhen,

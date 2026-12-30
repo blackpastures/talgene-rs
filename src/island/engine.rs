@@ -7,7 +7,7 @@ use std::time::Instant;
 use rand::Rng;
 use rand::SeedableRng;
 
-use crate::evolve::{
+use crate::engine::{
     Evolver, FitnessTarget, Generation, MaxGenerations, NoImprovement, RunResult, SolutionFound,
     StopCondition,
 };

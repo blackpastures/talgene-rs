@@ -1,6 +1,6 @@
 //! The multi-objective engine: [`MultiObjectiveEvolver`], the
 //! vector-objective counterpart of the scalar
-//! [`Evolver`](crate::evolve::Evolver), built on the same shared engine
+//! [`Evolver`](crate::engine::Evolver), built on the same shared engine
 //! core.
 
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use rand::Rng;
 
-use crate::evolve::{
+use crate::engine::{
     EngineCore, MaxEvaluations, MaxGenerations, ParetoGeneration, ParetoRunResult,
     ParetoStopCondition, SolutionFound, engine_api,
 };
@@ -25,13 +25,13 @@ use super::pareto::pareto_front_of;
 /// `G` is the genome, `F` the vector objective (`Fn(&G) -> Vec<f64>`,
 /// every component maximized) and `R` the random number generator. This is
 /// the multi-objective counterpart of
-/// [`Evolver`](crate::evolve::Evolver): the same builders, the
+/// [`Evolver`](crate::engine::Evolver): the same builders, the
 /// same iteration, the same `run`, but selection and survivor selection
 /// work by Pareto dominance instead of a single fitness number.
 ///
 /// Build with [`MultiObjectiveEvolver::new`] or
 /// [`MultiObjectiveEvolver::random`], configure with the consuming builder
-/// methods [`Evolver`](crate::evolve::Evolver) offers, then either
+/// methods [`Evolver`](crate::engine::Evolver) offers, then either
 /// iterate generations or call
 /// [`MultiObjectiveEvolver::run`].
 ///
@@ -87,7 +87,7 @@ impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R> {
     /// fires.
     ///
     /// Any [`ParetoStopCondition`] works, including a
-    /// [`StopWhen`](crate::evolve::StopWhen) closure over Pareto
+    /// [`StopWhen`](crate::engine::StopWhen) closure over Pareto
     /// generations:
     ///
     /// ```

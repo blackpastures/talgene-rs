@@ -9,7 +9,7 @@ use super::generation::{Generation, ParetoGeneration};
 ///
 /// Composable: the evolver stops as soon as any condition returns `true`.
 /// Implement this trait for custom stopping rules, or use
-/// [`Evolver::stop_when`](crate::evolve::Evolver::stop_when) with a
+/// [`Evolver::stop_when`](crate::engine::Evolver::stop_when) with a
 /// [`StopWhen`] closure.
 ///
 /// The kind-agnostic conditions ([`MaxGenerations`], [`MaxEvaluations`],
@@ -171,7 +171,7 @@ impl<G: Genome> ParetoStopCondition<G> for MaxEvaluations {
 }
 
 /// Stop as soon as a solution is found (see
-/// [`Evolver::solution_when`](crate::evolve::Evolver::solution_when)).
+/// [`Evolver::solution_when`](crate::engine::Evolver::solution_when)).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SolutionFound;
 

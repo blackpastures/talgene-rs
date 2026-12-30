@@ -55,12 +55,13 @@
 //! so a budget or a `solution_when` predicate works on either engine
 //! unchanged.
 
-mod engine;
+mod core;
+mod evolver;
 mod generation;
 mod result;
 mod stop;
 
-pub use engine::Evolver;
+pub use evolver::Evolver;
 pub use generation::{Generation, ParetoGeneration};
 pub use result::{ParetoRunResult, RunResult};
 pub use stop::{
@@ -68,6 +69,6 @@ pub use stop::{
     SolutionFound, StopCondition, StopWhen,
 };
 
-// Crate-internal: the multi-objective engine builds on the shared core
-// and expands the same builder macro.
-pub(crate) use engine::{EngineCore, engine_api};
+// Crate-internal: both engines build on the shared core and expand the
+// same builder macro.
+pub(crate) use core::{EngineCore, engine_api};

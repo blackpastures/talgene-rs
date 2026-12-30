@@ -35,7 +35,7 @@ pub trait Mutator<G: Genome, R: Rng>: std::fmt::Debug {
 
 /// Bit-flip mutation: flips exactly one uniformly random bit.
 ///
-/// Pairs with [`Evolver::mutation_rate`](crate::evolve::Evolver::mutation_rate),
+/// Pairs with [`Evolver::mutation_rate`](crate::engine::Evolver::mutation_rate),
 /// which controls how often the mutation is applied per offspring. For
 /// per-gene flip probabilities, implement [`Mutator`] directly.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -296,7 +296,7 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Polynomial {
 /// positions (and not at all when repair restores the original).
 ///
 /// Like every mutator here, [`Redraw`] carries no probability of its own;
-/// pair it with [`Evolver::mutation_rate`](crate::evolve::Evolver::mutation_rate).
+/// pair it with [`Evolver::mutation_rate`](crate::engine::Evolver::mutation_rate).
 ///
 /// ```
 /// use talgene::prelude::*;
@@ -352,7 +352,7 @@ mod tests {
 
     use super::*;
     use crate::encoding::{Bits, Floats, Permutation};
-    use crate::evolve::Evolver;
+    use crate::engine::Evolver;
     use crate::individual::{Individual, Population};
     use crate::operators::{FitnessSurvival, Tournament, Uniform};
 
