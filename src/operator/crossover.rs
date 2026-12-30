@@ -40,7 +40,7 @@
 use rand::Rng;
 use rand::seq::SliceRandom;
 
-use super::{mirror_into_bounds, nearly_equal, validate_bounds};
+use super::real::{mirror_into_bounds, nearly_equal, validate_bounds};
 use crate::genome::{Genome, Seq};
 use crate::sampling::sample_indices;
 

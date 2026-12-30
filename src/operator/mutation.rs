@@ -20,7 +20,7 @@
 use rand::Rng;
 use rand::seq::SliceRandom;
 
-use super::validate_bounds;
+use super::real::validate_bounds;
 use crate::genome::{BitGenome, Genome, Repairable, Seq};
 
 /// Produces a mutated copy of a genome.

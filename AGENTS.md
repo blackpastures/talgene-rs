@@ -59,7 +59,8 @@ cargo run --example onemax        # CI example smoke test
   (`ParetoTournament`/`FrontSelector` in `selection.rs`,
   `ParetoSurvival` in `survival.rs`); `meta.rs` holds the
   meta-operators (`MetaSelector`/`MetaCrossover`/`MetaMutation`);
-  shared helpers live in `mod.rs`.
+  `real.rs` holds the shared bounded real-coded helpers; `mod.rs`
+  is the facade.
 - `src/engine/`: the drivers and the run types: `core.rs` (the shared
   engine core and the `engine_api!` builder macro), `evolver.rs`
   (`Evolver`), `multi_objective.rs` (`MultiObjectiveEvolver`),
