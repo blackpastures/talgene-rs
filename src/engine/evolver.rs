@@ -9,7 +9,7 @@ use rand::Rng;
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operators::{Crossover, FitnessSurvival, Mutator, Selector, Survival, Tournament};
+use crate::operator::{Crossover, FitnessSurvival, Mutator, Selector, Survival, Tournament};
 
 use super::core::{EngineCore, engine_api};
 use super::generation::Generation;
@@ -340,7 +340,7 @@ mod tests {
     use crate::encoding::Bits;
     use crate::engine::StopWhen;
     use crate::genome::Seq;
-    use crate::operators::{BitFlip, SinglePoint, Tournament};
+    use crate::operator::{BitFlip, SinglePoint, Tournament};
 
     fn onemax(g: &Bits) -> f64 {
         g.count_ones() as f64

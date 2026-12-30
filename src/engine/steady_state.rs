@@ -42,7 +42,7 @@ use crate::engine::{
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operators::{Crossover, Mutator, Selector, Tournament};
+use crate::operator::{Crossover, Mutator, Selector, Tournament};
 use crate::sampling::sample_indices;
 
 /// Which members of the population a steady-state step replaces with its
@@ -675,7 +675,7 @@ mod tests {
     use super::*;
     use crate::encoding::Bits;
     use crate::genome::Seq;
-    use crate::operators::{BitFlip, Random, SinglePoint, Tournament};
+    use crate::operator::{BitFlip, Random, SinglePoint, Tournament};
 
     fn onemax(g: &Bits) -> f64 {
         g.count_ones() as f64

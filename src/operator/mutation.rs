@@ -354,7 +354,7 @@ mod tests {
     use crate::encoding::{Bits, Floats, Permutation};
     use crate::engine::Evolver;
     use crate::individual::{Individual, Population};
-    use crate::operators::{FitnessSurvival, Tournament, Uniform};
+    use crate::operator::{FitnessSurvival, Tournament, Uniform};
 
     #[test]
     fn bit_flip_changes_exactly_one_bit() {

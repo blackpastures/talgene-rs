@@ -582,7 +582,7 @@ fn weighted_index_f<R: Rng + ?Sized>(
 /// Pareto tournament selection: pick `size` random contenders, then a random
 /// one of those on the contestants' Pareto front.
 ///
-/// This is the multi-objective analogue of [`Tournament`](crate::operators::Tournament): larger `size`
+/// This is the multi-objective analogue of [`Tournament`](crate::operator::Tournament): larger `size`
 /// increases selection pressure. A tournament of one contestant degenerates to
 /// a uniform pick (a single point is always on its own front).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -638,7 +638,7 @@ impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoTournament {
 ///
 /// Picks uniformly among the individuals on the current front. When every
 /// individual is non-dominated this is exactly uniform
-/// [`Random`](crate::operators::Random) selection.
+/// [`Random`](crate::operator::Random) selection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrontSelector;
 

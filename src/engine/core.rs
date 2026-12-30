@@ -10,7 +10,7 @@ use rand::Rng;
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operators::{Crossover, Mutator, Selector, Survival};
+use crate::operator::{Crossover, Mutator, Selector, Survival};
 
 /// The engine mechanics shared by [`Evolver`] and
 /// [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver).
@@ -236,9 +236,9 @@ macro_rules! engine_api {
     ($engine:ident, $objective:ty) => {
         impl<G: Genome, F, R: Rng> $engine<G, F, R> {
             /// Set the selection operator
-            /// (default: [`Tournament`](crate::operators::Tournament) of
+            /// (default: [`Tournament`](crate::operator::Tournament) of
             /// size 2 for scalar objectives;
-            /// [`ParetoTournament`](crate::operators::ParetoTournament)
+            /// [`ParetoTournament`](crate::operator::ParetoTournament)
             /// of size 2 for vector objectives).
             #[must_use]
             pub fn select<S>(mut self, selector: S) -> Self
@@ -273,9 +273,9 @@ macro_rules! engine_api {
 
             /// Set the survival operator, which decides how the next
             /// generation is formed from the parents and the offspring
-            /// (default: [`FitnessSurvival`](crate::operators::FitnessSurvival)
+            /// (default: [`FitnessSurvival`](crate::operator::FitnessSurvival)
             /// carrying one elite for scalar objectives,
-            /// [`ParetoSurvival`](crate::operators::ParetoSurvival)
+            /// [`ParetoSurvival`](crate::operator::ParetoSurvival)
             /// preserving the front for vector objectives).
             #[must_use]
             pub fn survive<S>(mut self, survival: S) -> Self

@@ -10,9 +10,9 @@
 //! operators keep working; they are fitness-agnostic. Ranking is
 //! inherently different: instead of one scalar fitness there is Pareto
 //! dominance, implemented by the [`pareto`](crate::pareto) utilities and
-//! the Pareto operators ([`ParetoTournament`](crate::operators::ParetoTournament),
-//! [`FrontSelector`](crate::operators::FrontSelector) and
-//! [`ParetoSurvival`](crate::operators::ParetoSurvival)).
+//! the Pareto operators ([`ParetoTournament`](crate::operator::ParetoTournament),
+//! [`FrontSelector`](crate::operator::FrontSelector) and
+//! [`ParetoSurvival`](crate::operator::ParetoSurvival)).
 //!
 //! # Quick start
 //!
@@ -22,7 +22,7 @@
 //!
 //! ```
 //! use talgene::engine::MultiObjectiveEvolver;
-//! use talgene::operators::ParetoTournament;
+//! use talgene::operator::ParetoTournament;
 //! use talgene::prelude::*;
 //! use rand::rngs::StdRng;
 //! use rand::SeedableRng;
@@ -56,7 +56,7 @@ use crate::engine::{
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operators::{Crossover, Mutator, ParetoSurvival, ParetoTournament, Selector, Survival};
+use crate::operator::{Crossover, Mutator, ParetoSurvival, ParetoTournament, Selector, Survival};
 use crate::pareto::pareto_front_of;
 
 /// Multi-objective evolution: a fluent builder and an iterator of
@@ -351,7 +351,7 @@ mod tests {
 
     use super::*;
     use crate::encoding::Bits;
-    use crate::operators::{BitFlip, SinglePoint};
+    use crate::operator::{BitFlip, SinglePoint};
 
     /// Two conflicting objectives: reward set bits and reward zero bits.
     fn two_objectives(g: &Bits) -> Vec<f64> {

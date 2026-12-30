@@ -182,7 +182,7 @@ mod tests {
 
     use super::*;
     use crate::encoding::{Bits, Permutation};
-    use crate::operators::{
+    use crate::operator::{
         BitFlip, MultiPoint, OrderCross, PartialMatched, Random, SinglePoint, Swap, Tournament,
     };
 

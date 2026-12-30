@@ -9,7 +9,7 @@
 //! implements [`BitGenome`](crate::genome::BitGenome)), so every matching
 //! operator works with them out of the box. [`Bits`] and [`Permutation`]
 //! also implement [`Repairable`](crate::genome::Repairable), which unlocks
-//! the [`Redraw`](crate::operators::Redraw) mutator; [`Floats`]
+//! the [`Redraw`](crate::operator::Redraw) mutator; [`Floats`]
 //! deliberately does not, since it stores no bounds.
 
 mod bits;

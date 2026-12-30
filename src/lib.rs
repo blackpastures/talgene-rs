@@ -36,7 +36,7 @@
 //! - [`Individual`] / [`Population`]: a genome paired with its cached
 //!   fitness. Fitness is computed once and never re-evaluated by selection
 //!   or comparisons.
-//! - [Operators](operators): [`Selector`], [`Crossover`], [`Mutator`] and
+//! - [Operators](operator): [`Selector`], [`Crossover`], [`Mutator`] and
 //!   [`Survival`] are small, object-safe traits; the built-in
 //!   implementations cover selection (tournament, roulette, rank,
 //!   exponential-rank, neighborhood, …), recombination (single/multi
@@ -125,7 +125,7 @@ pub mod engine;
 pub mod genome;
 pub mod individual;
 pub mod minimize;
-pub mod operators;
+pub mod operator;
 pub mod pareto;
 mod sampling;
 pub mod scalarize;
@@ -141,7 +141,7 @@ pub use crate::engine::{
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
 pub use crate::minimize::minimize;
-pub use crate::operators::{
+pub use crate::operator::{
     Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
     FrontSelector, Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation,
     MetaSelector, MultiPoint, Mutator, Neighborhood, OrderCross, ParetoSurvival, ParetoTournament,
@@ -167,7 +167,7 @@ pub mod prelude {
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};
     pub use crate::minimize::minimize;
-    pub use crate::operators::{
+    pub use crate::operator::{
         Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
         FrontSelector, Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation,
         MetaSelector, MultiPoint, Mutator, Neighborhood, OrderCross, ParetoSurvival,

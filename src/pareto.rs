@@ -7,9 +7,9 @@
 //!
 //! The utilities rank the vector-objective search of
 //! [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver) and the
-//! Pareto operators: [`ParetoTournament`](crate::operators::ParetoTournament),
-//! [`FrontSelector`](crate::operators::FrontSelector) and
-//! [`ParetoSurvival`](crate::operators::ParetoSurvival).
+//! Pareto operators: [`ParetoTournament`](crate::operator::ParetoTournament),
+//! [`FrontSelector`](crate::operator::FrontSelector) and
+//! [`ParetoSurvival`](crate::operator::ParetoSurvival).
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
@@ -135,7 +135,7 @@ pub fn pareto_front_of<G: Genome>(population: &Population<G, Vec<f64>>) -> Vec<u
 
 /// Pareto front of an iterable of individuals (maximization convention).
 /// The single extraction path shared by [`pareto_front_of`] and
-/// [`ParetoSurvival`](crate::operators::ParetoSurvival).
+/// [`ParetoSurvival`](crate::operator::ParetoSurvival).
 pub(crate) fn pareto_front_of_pool<'a, G: Genome>(
     pool: impl Iterator<Item = &'a Individual<G, Vec<f64>>>,
 ) -> Vec<usize> {

@@ -12,7 +12,7 @@
 //! ```
 
 use talgene::engine::MultiObjectiveEvolver;
-use talgene::operators::ParetoTournament;
+use talgene::operator::ParetoTournament;
 use talgene::prelude::*;
 
 /// The two objectives as (set bits, adjacent `11` pairs), counted

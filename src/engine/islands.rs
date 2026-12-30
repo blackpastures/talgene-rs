@@ -517,7 +517,7 @@ mod tests {
     use super::*;
     use crate::encoding::Bits;
     use crate::engine::{Clockwise, RandomAssignment};
-    use crate::operators::{BitFlip, FitnessSurvival, SinglePoint, Tournament};
+    use crate::operator::{BitFlip, FitnessSurvival, SinglePoint, Tournament};
 
     fn onemax(g: &Bits) -> f64 {
         g.count_ones() as f64

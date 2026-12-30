@@ -9,9 +9,9 @@ use crate::genome::{Genome, Repairable, Seq};
 ///
 /// The canonical encoding for ordering problems: travelling salesman,
 /// assignment, quadratic assignment… Order-preserving crossovers
-/// ([`OrderCross`](crate::operators::OrderCross),
-/// [`PartialMatched`](crate::operators::PartialMatched),
-/// [`PositionBased`](crate::operators::PositionBased)) and
+/// ([`OrderCross`](crate::operator::OrderCross),
+/// [`PartialMatched`](crate::operator::PartialMatched),
+/// [`PositionBased`](crate::operator::PositionBased)) and
 /// permutation-safe mutations keep offspring valid.
 ///
 /// Validity (a permutation of `0..n` with no duplicates) is enforced with
