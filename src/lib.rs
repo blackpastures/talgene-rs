@@ -134,9 +134,10 @@ pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::engine::{
     Clockwise, Evolver, FitnessTarget, FullyConnected, Generation, Hypercube, IslandView, Islands,
-    MaxEvaluations, MaxGenerations, MetaMigration, Migrator, MultiObjectiveEvolver, NoImprovement,
-    ParetoGeneration, ParetoRunResult, ParetoStopCondition, RandomAssignment, RandomGraph,
-    RunResult, SolutionFound, Star, SteadyStateEvolver, StopCondition, StopWhen,
+    MaxEvaluations, MaxGenerations, MetaMigration, Migrator, MultiObjectiveEvolver,
+    MultiObjectiveIslands, NoImprovement, ParetoGeneration, ParetoRunResult, ParetoStopCondition,
+    RandomAssignment, RandomGraph, RunResult, SolutionFound, Star, SteadyStateEvolver,
+    StopCondition, StopWhen,
 };
 pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
@@ -161,8 +162,9 @@ pub mod prelude {
     pub use crate::engine::{
         Clockwise, Evolver, FitnessTarget, FullyConnected, Generation, Hypercube, IslandView,
         Islands, MaxEvaluations, MaxGenerations, MetaMigration, Migrator, MultiObjectiveEvolver,
-        NoImprovement, ParetoGeneration, ParetoRunResult, ParetoStopCondition, RandomAssignment,
-        RandomGraph, RunResult, SolutionFound, Star, SteadyStateEvolver, StopCondition, StopWhen,
+        MultiObjectiveIslands, NoImprovement, ParetoGeneration, ParetoRunResult,
+        ParetoStopCondition, RandomAssignment, RandomGraph, RunResult, SolutionFound, Star,
+        SteadyStateEvolver, StopCondition, StopWhen,
     };
     pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
     pub use crate::individual::{Individual, Population};

@@ -67,7 +67,10 @@ use crate::pareto::pareto_front_of;
 /// the multi-objective counterpart of
 /// [`Evolver`](crate::engine::Evolver): the same builders, the
 /// same iteration, the same `run`, but selection and survivor selection
-/// work by Pareto dominance instead of a single fitness number.
+/// work by Pareto dominance instead of a single fitness number. For the
+/// island-model counterpart (several of these evolvers exchanging front
+/// individuals), see
+/// [`MultiObjectiveIslands`](crate::engine::MultiObjectiveIslands).
 ///
 /// Build with [`MultiObjectiveEvolver::new`] or
 /// [`MultiObjectiveEvolver::random`], configure with the consuming builder
@@ -156,6 +159,16 @@ impl<G: Genome, F, R: Rng> MultiObjectiveEvolver<G, F, R> {
         self.conditions.push(Box::new(condition));
         self
     }
+
+    /// Consume a finished evolver's generation-0 snapshot without yielding it.
+    ///
+    /// The island model starts every island from its evaluated initial
+    /// population and never surfaces an evolver-level generation 0, so
+    /// the first [`make_generation`](Self::make_generation) call must
+    /// breed immediately instead of re-yielding the starting population.
+    pub(crate) fn skip_initial_generation(&mut self) {
+        self.core.index = 1;
+    }
 }
 
 engine_api!(MultiObjectiveEvolver, Vec<f64>);
@@ -172,6 +185,13 @@ where
     {
         let population = Population::random(size, init, &objective, &mut rng);
         Self::new(population, objective, rng)
+    }
+
+    /// Crate-internal entry point: run the seed repair pass when a repair
+    /// hook is configured and the seeds have not been repaired yet.
+    /// Idempotent: the one-shot flag makes later calls no-ops.
+    pub(crate) fn repair_seeds_if_pending(&mut self) {
+        self.core.repair_seeds_if_pending();
     }
 
     /// Consume a finished population into a [`ParetoGeneration`], computing

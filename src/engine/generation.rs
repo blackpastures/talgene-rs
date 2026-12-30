@@ -115,13 +115,13 @@ impl<G: Genome> Generation<G> {
 
 /// A snapshot of one generation of multi-objective evolution.
 ///
-/// Yielded by the
-/// [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver)
-/// iterator. Carries the full population plus run-level context: the
+/// Yielded by the [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver)
+/// and [`MultiObjectiveIslands`](crate::engine::MultiObjectiveIslands)
+/// iterators. Carries the full population plus run-level context: the
 /// indices of the individuals on the Pareto front, the number of fitness
 /// evaluations spent so far and whether any individual satisfied the
-/// [`solution_when`](crate::engine::MultiObjectiveEvolver::solution_when)
-/// predicate. Scalar search yields [`Generation`]s instead.
+/// `solution_when` predicate. Scalar search yields [`Generation`]s
+/// instead.
 #[derive(Clone, Debug)]
 pub struct ParetoGeneration<G: Genome> {
     index: usize,
@@ -136,7 +136,7 @@ pub struct ParetoGeneration<G: Genome> {
 
 impl<G: Genome> ParetoGeneration<G> {
     /// Crate-internal constructor for front-reporting engines
-    /// (multi-objective evolution).
+    /// (multi-objective evolution, the vector island model).
     pub(crate) fn new(
         index: usize,
         population: Arc<Population<G, Vec<f64>>>,

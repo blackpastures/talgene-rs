@@ -88,7 +88,8 @@ impl<G: Genome> RunResult<G> {
 }
 
 /// The outcome of a completed multi-objective run
-/// ([`MultiObjectiveEvolver::run`](crate::engine::MultiObjectiveEvolver::run)).
+/// ([`MultiObjectiveEvolver::run`](crate::engine::MultiObjectiveEvolver::run),
+/// [`MultiObjectiveIslands::run`](crate::engine::MultiObjectiveIslands::run)).
 ///
 /// Carries the last generation, the final Pareto front
 /// ([`front`](Self::front)), the generation count, the objective
@@ -105,8 +106,8 @@ pub struct ParetoRunResult<G: Genome> {
 
 impl<G: Genome> ParetoRunResult<G> {
     /// Crate-internal constructor for front-reporting engines
-    /// (multi-objective evolution): no best individual, the front carries
-    /// the run's result.
+    /// (multi-objective evolution, the vector island model): no best
+    /// individual, the front carries the run's result.
     pub(crate) fn new(
         generation: ParetoGeneration<G>,
         front: Vec<Individual<G, Vec<f64>>>,

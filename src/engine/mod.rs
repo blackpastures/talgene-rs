@@ -2,8 +2,8 @@
 //! snapshots, composable termination conditions ([`StopCondition`],
 //! [`ParetoStopCondition`]), and the drivers: [`Evolver`] and
 //! [`MultiObjectiveEvolver`] for scalar and vector objectives,
-//! [`SteadyStateEvolver`] for steady-state breeding and [`Islands`]
-//! for the island model.
+//! [`SteadyStateEvolver`] for steady-state breeding, [`Islands`] and
+//! [`MultiObjectiveIslands`] for the scalar and vector island models.
 //!
 //! # The evolver as an iterator
 //!
@@ -52,7 +52,10 @@
 //! separate traits, and the kind-agnostic conditions ([`MaxGenerations`],
 //! [`MaxEvaluations`], [`SolutionFound`], [`StopWhen`]) implement both,
 //! so a budget or a `solution_when` predicate works on either engine
-//! unchanged.
+//! unchanged. The island models split the same way: [`Islands`] merges
+//! scalar generations, [`MultiObjectiveIslands`] merges vector ones,
+//! both underneath the shared [`Migrator`] trait (its objective parameter
+//! defaults to the scalar case).
 
 mod core;
 mod evolver;
@@ -60,6 +63,7 @@ mod generation;
 mod islands;
 mod migration;
 mod multi_objective;
+mod multi_objective_islands;
 mod result;
 mod steady_state;
 mod stop;
@@ -72,6 +76,7 @@ pub use migration::{
     RandomGraph, Star,
 };
 pub use multi_objective::MultiObjectiveEvolver;
+pub use multi_objective_islands::MultiObjectiveIslands;
 pub use result::{ParetoRunResult, RunResult};
 pub use steady_state::SteadyStateEvolver;
 pub use stop::{

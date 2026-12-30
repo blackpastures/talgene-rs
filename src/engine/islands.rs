@@ -50,17 +50,20 @@
 //! With the `rayon` feature enabled, islands are stepped in parallel (the
 //! fitness function must then be `Send + Sync` and the RNG `Send`).
 //!
-//! # Scalar objectives only
+//! # Vector objectives
 //!
-//! Migration moves single individuals: the donor's fittest one in, a
-//! random or worst member out. Ranking by one objective value is what
-//! makes "best" and "worst" meaningful, and vector objectives have no
-//! total order to rank by. A sound multi-objective migration (which
-//! donor front members to move, where they land in the receiver) has no
-//! settled design yet, so the island model does not pretend to have
-//! one: run vector objectives through
-//! [`MultiObjectiveEvolver`](crate::MultiObjectiveEvolver) on a single
-//! population, or fold them into one scalar with
+//! The scalar island model moves one donor per island: the donor's
+//! fittest one in, a random or worst member out. Ranking by one
+//! objective value is what makes "best" and "worst" meaningful, and
+//! vector objectives have no total order to rank by. The
+//! multi-objective counterpart [`MultiObjectiveIslands`](crate::MultiObjectiveIslands)
+//! runs the same lockstep model with a different donor rule: a
+//! uniformly random member of the island's Pareto front moves in, and
+//! only the objective-agnostic topologies ([`Clockwise`],
+//! [`RandomAssignment`], [`MetaMigration`]) place it. Single-population
+//! vector search is also available through
+//! [`MultiObjectiveEvolver`](crate::MultiObjectiveEvolver), or fold
+//! vector objectives into one scalar with
 //! [`scalarize`](crate::scalarize).
 
 use std::sync::Arc;
@@ -78,18 +81,17 @@ use crate::individual::{Individual, Population};
 
 use super::migration::{IslandView, Migrator};
 
-/// Default number of generations between migration rounds.
-const DEFAULT_MIGRATION_PERIOD: usize = 10;
+/// Default number of generations between migration rounds. Shared with
+/// the multi-objective island model.
+pub(crate) const DEFAULT_MIGRATION_PERIOD: usize = 10;
 
 /// The island model: `num_islands` independent [`Evolver`]s of `size`
 /// individuals each, bred in lockstep and optionally connected by a
 /// [`Migrator`].
 ///
-/// The island model supports scalar (`f64`) objectives only: migration
-/// moves single individuals ranked by one objective value, which vector
-/// objectives do not provide. For vector objectives use
-/// [`MultiObjectiveEvolver`](crate::MultiObjectiveEvolver) on a single
-/// population.
+/// This is the scalar island model; for vector objectives use
+/// [`MultiObjectiveIslands`](crate::MultiObjectiveIslands), the
+/// multi-objective counterpart with front-member donors.
 ///
 /// Each island gets its own RNG stream (derived from `rng` via
 /// [`SeedableRng`]), its own copy of the fitness function (which must be

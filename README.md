@@ -289,8 +289,11 @@ Two build-level knobs move the needle more than anything else:
   evolves independent populations in lockstep and periodically exchanges
   their best individuals through a `Migrator`: ring, star, fully
   connected, hypercube, random graph, random assignment, or your own.
-  Scalar objectives only: migration moves single individuals ranked by
-  one objective value, which vector objectives do not provide.
+  [`MultiObjectiveIslands`](https://github.com/blackpastures/talgene-rs/blob/main/src/engine/multi_objective_islands.rs)
+  is the vector-objective counterpart: it moves a randomly chosen member
+  of each island's Pareto front instead of a single ranked individual,
+  and the objective-agnostic topologies (ring, random assignment) place
+  them.
 - Adaptive rates: [`AdaptiveRates`](https://github.com/blackpastures/talgene-rs/blob/main/src/converge.rs)
   steers the crossover and mutation probabilities from population
   diversity, measured with `average_hamming_distance`.
