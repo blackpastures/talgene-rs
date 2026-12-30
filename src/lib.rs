@@ -70,7 +70,7 @@
 //!   objectives genuinely conflict, carry a vector objective
 //!   (`Individual<G, Vec<f64>>`) and let [`MultiObjectiveEvolver`] preserve the
 //!   Pareto front instead of scalarizing, with [`ParetoTournament`] and
-//!   [`FrontSelector`] selectors, [`ParetoSurvival`] front preservation and
+//!   [`ParetoFrontSelector`] selectors, [`ParetoSurvival`] front preservation and
 //!   [`dominates`](pareto::dominates) /
 //!   [`pareto_front`](pareto::pareto_front) utilities. Iterations
 //!   yield [`MultiObjectiveGeneration`]s and `run` returns a [`MultiObjectiveRunResult`].
@@ -144,11 +144,11 @@ pub use crate::individual::{Individual, Population};
 pub use crate::minimize::minimize;
 pub use crate::operator::{
     Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
-    FrontSelector, Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation,
-    MetaSelector, MultiPoint, Mutator, Neighborhood, OrderCross, ParetoSurvival, ParetoTournament,
-    PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw, Roulette, Selector,
-    Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survival, Swap, Tournament,
-    Truncation, Uniform,
+    Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
+    MultiPoint, Mutator, Neighborhood, OrderCross, ParetoFrontSelector, ParetoSurvival,
+    ParetoTournament, PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw,
+    Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survival, Swap,
+    Tournament, Truncation, Uniform,
 };
 
 /// The common imports for using talgene: `use talgene::prelude::*;`.
@@ -171,8 +171,8 @@ pub mod prelude {
     pub use crate::minimize::minimize;
     pub use crate::operator::{
         Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
-        FrontSelector, Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation,
-        MetaSelector, MultiPoint, Mutator, Neighborhood, OrderCross, ParetoSurvival,
+        Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
+        MultiPoint, Mutator, Neighborhood, OrderCross, ParetoFrontSelector, ParetoSurvival,
         ParetoTournament, PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw,
         Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survival,
         Swap, Tournament, Truncation, Uniform,

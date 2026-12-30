@@ -56,7 +56,7 @@ cargo run --example onemax        # CI example smoke test
   evaluated once per individual.
 - `src/operator/`: `selection.rs`, `crossover.rs`, `mutation.rs`,
   `survival.rs`; the Pareto operators live with the scalar ones
-  (`ParetoTournament`/`FrontSelector` in `selection.rs`,
+  (`ParetoTournament`/`ParetoFrontSelector` in `selection.rs`,
   `ParetoSurvival` in `survival.rs`); `meta.rs` holds the
   meta-operators (`MetaSelector`/`MetaCrossover`/`MetaMutation`);
   `real.rs` holds the shared bounded real-coded helpers; `mod.rs`

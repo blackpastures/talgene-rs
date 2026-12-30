@@ -126,7 +126,7 @@ impl<G: Seq, R: Rng> Mutator<G, R> for MetaMutation<G, R> {
 /// (the scalar case); `MetaSelector::<_, _, Vec<f64>>` bundles operators
 /// whose objectives are [`Vec<f64>`]: the dominance selectors
 /// [`ParetoTournament`](crate::operator::ParetoTournament) and
-/// [`FrontSelector`](crate::operator::FrontSelector), plus objective-agnostic
+/// [`ParetoFrontSelector`](crate::operator::ParetoFrontSelector), plus objective-agnostic
 /// ones like [`Random`](crate::operator::Random). Bundles are homogeneous
 /// by type: a scalar selector and a dominance selector are different trait
 /// objects and cannot mix.
@@ -145,7 +145,7 @@ impl<G: Seq, R: Rng> Mutator<G, R> for MetaMutation<G, R> {
 /// // so every draw returns one of them, whichever operator it picks.
 /// let sel = MetaSelector::<_, _, Vec<f64>>::new(vec![
 ///     Box::new(ParetoTournament::new(2)) as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
-///     Box::new(FrontSelector),
+///     Box::new(ParetoFrontSelector),
 ///     Box::new(Random),
 /// ]);
 /// let picked = sel.select(&pop, &mut rng);
@@ -215,8 +215,8 @@ mod tests {
     use super::*;
     use crate::encoding::{Bits, Permutation};
     use crate::operator::{
-        BitFlip, FrontSelector, MultiPoint, OrderCross, ParetoTournament, PartialMatched, Random,
-        SinglePoint, Swap, Tournament,
+        BitFlip, MultiPoint, OrderCross, ParetoFrontSelector, ParetoTournament, PartialMatched,
+        Random, SinglePoint, Swap, Tournament,
     };
 
     #[test]
@@ -296,7 +296,7 @@ mod tests {
         let sel = MetaSelector::<_, _, Vec<f64>>::new(vec![
             Box::new(ParetoTournament::new(3))
                 as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
-            Box::new(FrontSelector),
+            Box::new(ParetoFrontSelector),
         ]);
         assert_eq!(sel.len(), 2);
         assert!(!sel.is_empty());
@@ -328,7 +328,7 @@ mod tests {
             Box::new(Random) as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
             Box::new(ParetoTournament::new(3))
                 as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
-            Box::new(FrontSelector),
+            Box::new(ParetoFrontSelector),
         ]);
         let mut saw_dominated = false;
         for _ in 0..64 {
@@ -358,7 +358,7 @@ mod tests {
             MetaSelector::<_, _, Vec<f64>>::new(vec![
                 Box::new(ParetoTournament::new(2))
                     as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
-                Box::new(FrontSelector),
+                Box::new(ParetoFrontSelector),
             ])
         };
         let mut a = StdRng::seed_from_u64(7);
