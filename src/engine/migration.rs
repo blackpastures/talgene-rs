@@ -1,5 +1,18 @@
 //! Migration machinery for the island model: the [`Migrator`] trait, the
 //! built-in topologies and [`MetaMigration`].
+//!
+//! # Design notes
+//!
+//! The trait carries the objective type as a defaulted parameter, the
+//! same shape as [`Survival`](crate::operator::Survival): old-style
+//! `impl Migrator<G, R> for X` blocks bind the scalar default and keep
+//! compiling, while policies that never read the objective can be
+//! written once for any `O`. The random-replacement topologies
+//! ([`Clockwise`], [`RandomAssignment`]) are objective-agnostic and
+//! serve both objective kinds; the worst-replacement topologies
+//! ([`FullyConnected`] and friends) drop the receiver's least-fit
+//! member, which needs a total order on `O`, so they remain
+//! scalar-only.
 
 use std::fmt;
 
@@ -11,25 +24,26 @@ use crate::individual::{Individual, Population};
 
 /// A mutable view of one island during a migration round.
 ///
-/// Handed to [`Migrator::migrate`]; one view per island, in island order.
-pub struct IslandView<'a, G: Genome> {
-    population: &'a mut Population<G>,
+/// Handed to [`Migrator::migrate`]; one view per island, in island
+/// order. The objective type `O` defaults to `f64` (the scalar case).
+pub struct IslandView<'a, G: Genome, O = f64> {
+    population: &'a mut Population<G, O>,
 }
 
-impl<'a, G: Genome> IslandView<'a, G> {
-    pub(crate) fn new(population: &'a mut Population<G>) -> Self {
+impl<'a, G: Genome, O> IslandView<'a, G, O> {
+    pub(crate) fn new(population: &'a mut Population<G, O>) -> Self {
         Self { population }
     }
 
     /// The island's current population.
     #[must_use]
-    pub fn population(&self) -> &Population<G> {
+    pub fn population(&self) -> &Population<G, O> {
         self.population
     }
 
     /// Mutable access to the island's population (use [`Population::replace`]
     /// to inject immigrants).
-    pub fn population_mut(&mut self) -> &mut Population<G> {
+    pub fn population_mut(&mut self) -> &mut Population<G, O> {
         self.population
     }
 }
@@ -37,22 +51,36 @@ impl<'a, G: Genome> IslandView<'a, G> {
 /// A migration policy: distributes donors among the islands after each
 /// migration round.
 ///
-/// `bests` holds, in island order, a clone of each island's fittest
-/// individual before the round; `islands` are the populations to modify,
-/// in the same order. Replacements are gated per island by the RNG draw;
-/// implementations decide the policy (who receives what, and where the
-/// immigrant lands).
-pub trait Migrator<G: Genome, R: Rng>: fmt::Debug + Send + Sync {
+/// `donors` holds, in island order, one contribution per island taken
+/// before the round: for scalar objectives a clone of the island's
+/// fittest individual, for vector objectives a uniformly random member
+/// of the island's Pareto front (drawn by the engine before the round,
+/// in island order, so seeded runs reproduce). `islands` are the
+/// populations to modify, in the same order. Replacements are gated by
+/// the policy's draws; implementations decide who receives what, and
+/// where the immigrant lands.
+///
+/// The objective type `O` defaults to `f64` (the scalar case). Policies
+/// that never read the objective can implement the trait for any `O`;
+/// policies that rank the population (by fitness, or by a "worst"
+/// member) need a total order on `O` and stay scalar.
+pub trait Migrator<G: Genome, R: Rng, O = f64>: fmt::Debug + Send + Sync {
     /// Perform one migration round.
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R);
+    fn migrate(
+        &self,
+        donors: &[Individual<G, O>],
+        islands: &mut [IslandView<'_, G, O>],
+        rng: &mut R,
+    );
 }
 
-/// Clockwise migration: every island receives the best individual of its
+/// Clockwise migration: every island receives the donor of its
 /// left neighbour (ring topology), replacing a random member of the
 /// receiving island with probability `probability`.
 ///
-/// With `probability = 1.0` each island's best is propagated around the
-/// ring every round.
+/// With `probability = 1.0` each island's donor is propagated around the
+/// ring every round. The policy never reads the objective, so it serves
+/// both objective kinds.
 #[derive(Clone, Copy, Debug)]
 pub struct Clockwise {
     probability: f64,
@@ -80,8 +108,13 @@ impl Clockwise {
     }
 }
 
-impl<G: Genome, R: Rng> Migrator<G, R> for Clockwise {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
+impl<G: Genome, R: Rng, O: Clone> Migrator<G, R, O> for Clockwise {
+    fn migrate(
+        &self,
+        donors: &[Individual<G, O>],
+        islands: &mut [IslandView<'_, G, O>],
+        rng: &mut R,
+    ) {
         let n = islands.len();
         if n < 2 {
             return;
@@ -89,7 +122,7 @@ impl<G: Genome, R: Rng> Migrator<G, R> for Clockwise {
         for (i, island) in islands.iter_mut().enumerate() {
             if rng.random::<f64>() < self.probability {
                 // Left neighbour: island `i - 1`, wrapping around.
-                let donor = &bests[(i + n - 1) % n];
+                let donor = &donors[(i + n - 1) % n];
                 let idx = rng.random_range(0..island.population().len());
                 island.population_mut().replace(idx, donor.clone());
             }
@@ -97,11 +130,12 @@ impl<G: Genome, R: Rng> Migrator<G, R> for Clockwise {
     }
 }
 
-/// Random migration: the donors (each island's best individual) are shuffled
-/// and dealt out: island `i` receives `shuffled[i]`, replacing a random
-/// member with probability `probability`.
+/// Random migration: the donors (each island's contribution) are
+/// shuffled and dealt out: island `i` receives `shuffled[i]`, replacing
+/// a random member with probability `probability`.
 ///
-/// Unlike [`Clockwise`], the donor graph changes every round.
+/// Unlike [`Clockwise`], the donor graph changes every round. The policy
+/// never reads the objective, so it serves both objective kinds.
 #[derive(Clone, Copy, Debug)]
 pub struct RandomAssignment {
     probability: f64,
@@ -129,15 +163,20 @@ impl RandomAssignment {
     }
 }
 
-impl<G: Genome, R: Rng> Migrator<G, R> for RandomAssignment {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
+impl<G: Genome, R: Rng, O: Clone> Migrator<G, R, O> for RandomAssignment {
+    fn migrate(
+        &self,
+        donors: &[Individual<G, O>],
+        islands: &mut [IslandView<'_, G, O>],
+        rng: &mut R,
+    ) {
         let n = islands.len();
         if n < 2 {
             return;
         }
-        let mut donors: Vec<Individual<G>> = bests.to_vec();
-        donors.shuffle(rng);
-        for (island, donor) in islands.iter_mut().zip(donors) {
+        let mut shuffled: Vec<Individual<G, O>> = donors.to_vec();
+        shuffled.shuffle(rng);
+        for (island, donor) in islands.iter_mut().zip(shuffled) {
             if rng.random::<f64>() < self.probability {
                 let idx = rng.random_range(0..island.population().len());
                 island.population_mut().replace(idx, donor);
@@ -151,6 +190,8 @@ impl<G: Genome, R: Rng> Migrator<G, R> for RandomAssignment {
 ///
 /// The whole round is gated by a single probability draw (unlike
 /// [`Clockwise`] / [`RandomAssignment`], which gate per island).
+/// Scalar only: dropping the "worst" member needs a total order on
+/// the objective, which vector objectives do not provide.
 #[derive(Clone, Copy, Debug)]
 pub struct FullyConnected {
     probability: f64,
@@ -178,13 +219,13 @@ impl FullyConnected {
     }
 }
 
-impl<G: Genome, R: Rng> Migrator<G, R> for FullyConnected {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
+impl<G: Genome, R: Rng> Migrator<G, R, f64> for FullyConnected {
+    fn migrate(&self, donors: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
             return;
         }
-        for (src, donor) in bests.iter().enumerate() {
+        for (src, donor) in donors.iter().enumerate() {
             for (dst, island) in islands.iter_mut().enumerate() {
                 if src == dst {
                     continue;
@@ -202,7 +243,9 @@ impl<G: Genome, R: Rng> Migrator<G, R> for FullyConnected {
 ///
 /// When the island count is not a power of two, the round falls back
 /// to [`Clockwise`] (ring) so gene flow is preserved. The whole round is
-/// gated by a single probability draw.
+/// gated by a single probability draw. Scalar only: dropping the
+/// "worst" member needs a total order on the objective, which vector
+/// objectives do not provide.
 #[derive(Clone, Copy, Debug)]
 pub struct Hypercube {
     probability: f64,
@@ -230,19 +273,19 @@ impl Hypercube {
     }
 }
 
-impl<G: Genome, R: Rng> Migrator<G, R> for Hypercube {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
+impl<G: Genome, R: Rng> Migrator<G, R, f64> for Hypercube {
+    fn migrate(&self, donors: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
             return;
         }
         if n & (n - 1) != 0 {
             // Not a power of two: preserve gene flow via the ring fallback.
-            Clockwise::new(1.0).migrate(bests, islands, rng);
+            Clockwise::new(1.0).migrate(donors, islands, rng);
             return;
         }
         let dimension = usize::BITS - n.leading_zeros() - 1;
-        for (src, donor) in bests.iter().enumerate() {
+        for (src, donor) in donors.iter().enumerate() {
             for bit in 0..dimension {
                 let dst = src ^ (1 << bit);
                 let idx = islands[dst].population().worst_index();
@@ -257,7 +300,9 @@ impl<G: Genome, R: Rng> Migrator<G, R> for Hypercube {
 /// connected pair exchanges its best; receivers drop their worst
 /// member. The graph is redrawn every round.
 ///
-/// The whole round is gated by a single probability draw.
+/// The whole round is gated by a single probability draw. Scalar only:
+/// dropping the "worst" member needs a total order on the objective,
+/// which vector objectives do not provide.
 #[derive(Clone, Copy, Debug)]
 pub struct RandomGraph {
     probability: f64,
@@ -285,13 +330,13 @@ impl RandomGraph {
     }
 }
 
-impl<G: Genome, R: Rng> Migrator<G, R> for RandomGraph {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
+impl<G: Genome, R: Rng> Migrator<G, R, f64> for RandomGraph {
+    fn migrate(&self, donors: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
             return;
         }
-        for (src, donor) in bests.iter().enumerate() {
+        for (src, donor) in donors.iter().enumerate() {
             for (dst, island) in islands.iter_mut().enumerate() {
                 if src == dst {
                     continue;
@@ -309,7 +354,9 @@ impl<G: Genome, R: Rng> Migrator<G, R> for RandomGraph {
 /// at random as hub; the hub's best is sent to every other island,
 /// each receiver dropping its worst member.
 ///
-/// The whole round is gated by a single probability draw.
+/// The whole round is gated by a single probability draw. Scalar only:
+/// dropping the "worst" member needs a total order on the objective,
+/// which vector objectives do not provide.
 #[derive(Clone, Copy, Debug)]
 pub struct Star {
     probability: f64,
@@ -337,14 +384,14 @@ impl Star {
     }
 }
 
-impl<G: Genome, R: Rng> Migrator<G, R> for Star {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
+impl<G: Genome, R: Rng> Migrator<G, R, f64> for Star {
+    fn migrate(&self, donors: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
             return;
         }
         let hub = rng.random_range(0..n);
-        let donor = &bests[hub];
+        let donor = &donors[hub];
         for (dst, island) in islands.iter_mut().enumerate() {
             if dst == hub {
                 continue;
@@ -357,13 +404,18 @@ impl<G: Genome, R: Rng> Migrator<G, R> for Star {
 
 /// Meta migration: picks one of several [`Migrator`]s uniformly at random
 /// per migration round.
-pub struct MetaMigration<G: Genome, R: Rng> {
-    operators: Vec<Box<dyn Migrator<G, R> + Send + Sync>>,
+///
+/// The objective type `O` follows [`Migrator`]'s and defaults to `f64`
+/// (the scalar case). Bundles are homogeneous by type: a scalar
+/// migrator and a vector migrator are different trait objects and
+/// cannot mix.
+pub struct MetaMigration<G: Genome, R: Rng, O = f64> {
+    operators: Vec<Box<dyn Migrator<G, R, O> + Send + Sync>>,
 }
 
 // Manual impl: the derive would add an `R: Debug` bound that the `Migrator`
 // supertrait then demands at every use site.
-impl<G: Genome, R: Rng> fmt::Debug for MetaMigration<G, R> {
+impl<G: Genome, R: Rng, O> fmt::Debug for MetaMigration<G, R, O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MetaMigration")
             .field("operators", &self.operators)
@@ -371,14 +423,14 @@ impl<G: Genome, R: Rng> fmt::Debug for MetaMigration<G, R> {
     }
 }
 
-impl<G: Genome, R: Rng> MetaMigration<G, R> {
+impl<G: Genome, R: Rng, O> MetaMigration<G, R, O> {
     /// Create a meta-migration from a non-empty list of operators.
     ///
     /// # Panics
     ///
     /// Panics if `operators` is empty.
     #[must_use]
-    pub fn new(operators: Vec<Box<dyn Migrator<G, R> + Send + Sync>>) -> Self {
+    pub fn new(operators: Vec<Box<dyn Migrator<G, R, O> + Send + Sync>>) -> Self {
         assert!(
             !operators.is_empty(),
             "meta migration needs at least one operator"
@@ -400,10 +452,15 @@ impl<G: Genome, R: Rng> MetaMigration<G, R> {
     }
 }
 
-impl<G: Genome, R: Rng> Migrator<G, R> for MetaMigration<G, R> {
-    fn migrate(&self, bests: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
+impl<G: Genome, R: Rng, O> Migrator<G, R, O> for MetaMigration<G, R, O> {
+    fn migrate(
+        &self,
+        donors: &[Individual<G, O>],
+        islands: &mut [IslandView<'_, G, O>],
+        rng: &mut R,
+    ) {
         let idx = rng.random_range(0..self.operators.len());
-        self.operators[idx].migrate(bests, islands, rng);
+        self.operators[idx].migrate(donors, islands, rng);
     }
 }
 
@@ -433,7 +490,7 @@ mod tests {
         pops.iter_mut().map(IslandView::new).collect()
     }
 
-    fn bests(pops: &[Population<Bits>]) -> Vec<Individual<Bits>> {
+    fn donors(pops: &[Population<Bits>]) -> Vec<Individual<Bits>> {
         pops.iter().map(|p| p.fittest().clone()).collect()
     }
 
@@ -459,7 +516,7 @@ mod tests {
     fn clockwise_donor_comes_from_left_neighbour() {
         let mut rng = StdRng::seed_from_u64(1);
         let mut pops = vec![pop(&[1.0, 0.5]), pop(&[2.0]), pop(&[3.0, 0.1])];
-        let donors = bests(&pops); // 1.0, 2.0, 3.0
+        let donors = donors(&pops); // 1.0, 2.0, 3.0
         let mut islands = views(&mut pops);
 
         Clockwise::new(1.0).migrate(&donors, &mut islands, &mut rng);
@@ -479,7 +536,7 @@ mod tests {
         // Singleton populations: with probability 1.0 each island ends up
         // holding exactly one donor, so the fitness multiset is preserved.
         let mut pops = vec![pop(&[10.0]), pop(&[20.0]), pop(&[30.0])];
-        let donors = bests(&pops);
+        let donors = donors(&pops);
         let mut islands = views(&mut pops);
 
         RandomAssignment::new(1.0).migrate(&donors, &mut islands, &mut rng);
@@ -496,7 +553,7 @@ mod tests {
     fn zero_probability_migrates_nothing() {
         let mut rng = StdRng::seed_from_u64(3);
         let mut pops = vec![pop(&[1.0, 0.5]), pop(&[2.0])];
-        let donors = bests(&pops);
+        let donors = donors(&pops);
         let before: Vec<(f64, Bits)> = pops
             .iter()
             .flat_map(|p| {
@@ -551,7 +608,7 @@ mod tests {
     fn fully_connected_replaces_worst_sequentially() {
         let mut rng = StdRng::seed_from_u64(20);
         let mut pops = vec![pop(&[1.0, 0.5]), pop(&[2.0, 0.1]), pop(&[3.0, 0.2])];
-        let donors = bests(&pops); // 1.0, 2.0, 3.0
+        let donors = donors(&pops); // 1.0, 2.0, 3.0
         FullyConnected::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
 
         // Donors arrive in source order and each replaces the receiver's
@@ -576,7 +633,7 @@ mod tests {
         // island wins: island 0 ← donor 2 (30.0), island 1 ← donor 3
         // (40.0), island 2 ← donor 3 (40.0), island 3 ← donor 2 (30.0).
         let mut pops = vec![pop(&[10.0]), pop(&[20.0]), pop(&[30.0]), pop(&[40.0])];
-        let donors = bests(&pops);
+        let donors = donors(&pops);
         Hypercube::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
 
         let got: Vec<f64> = pops
@@ -590,7 +647,7 @@ mod tests {
     fn hypercube_falls_back_to_ring_for_non_power_of_two() {
         let mut rng = StdRng::seed_from_u64(22);
         let mut pops = vec![pop(&[1.0]), pop(&[2.0, 0.5]), pop(&[3.0, 0.1])];
-        let donors = bests(&pops); // 1.0, 2.0, 3.0
+        let donors = donors(&pops); // 1.0, 2.0, 3.0
         Hypercube::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
 
         // 3 islands: ring fallback; island i receives island i-1's best
@@ -604,7 +661,7 @@ mod tests {
     fn random_graph_only_exchanges_linked_islands() {
         let mut rng = StdRng::seed_from_u64(23);
         let mut pops = vec![pop(&[10.0]), pop(&[20.0])];
-        let donors = bests(&pops);
+        let donors = donors(&pops);
         RandomGraph::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
 
         // Each ordered pair is linked independently; whatever happened, an
@@ -626,7 +683,7 @@ mod tests {
             v
         };
         let before: Vec<Vec<f64>> = pops.iter().map(fitness).collect();
-        let donors = bests(&pops);
+        let donors = donors(&pops);
         Star::new(1.0).migrate(&donors, &mut views(&mut pops), &mut rng);
 
         // Exactly one island, the hub, is untouched; every other island
@@ -652,8 +709,8 @@ mod tests {
         let mk = || vec![pop(&[1.0, 0.5]), pop(&[2.0, 0.1]), pop(&[3.0, 0.2])];
         let mut pops_a = mk();
         let mut pops_b = mk();
-        let donors_a = bests(&pops_a);
-        let donors_b = bests(&pops_b);
+        let donors_a = donors(&pops_a);
+        let donors_b = donors(&pops_b);
         let mut rng_a = StdRng::seed_from_u64(25);
         let mut rng_b = StdRng::seed_from_u64(25);
         RandomGraph::new(1.0).migrate(&donors_a, &mut views(&mut pops_a), &mut rng_a);
@@ -676,7 +733,7 @@ mod tests {
     fn single_island_migration_is_a_noop() {
         let mut rng = StdRng::seed_from_u64(4);
         let mut pops = vec![pop(&[1.0, 2.0])];
-        let donors = bests(&pops);
+        let donors = donors(&pops);
         let mut islands = views(&mut pops);
 
         Clockwise::new(1.0).migrate(&donors, &mut islands, &mut rng);
@@ -690,7 +747,7 @@ mod tests {
     fn meta_migration_delegates_to_a_bundled_policy() {
         let mut rng = StdRng::seed_from_u64(5);
         let mut pops = vec![pop(&[1.0]), pop(&[2.0]), pop(&[3.0])];
-        let donors = bests(&pops);
+        let donors = donors(&pops);
         let mut islands = views(&mut pops);
 
         let meta = MetaMigration::<Bits, _>::new(vec![Box::new(Clockwise::new(1.0))]);
@@ -702,5 +759,176 @@ mod tests {
         assert!(pops[0].individuals().iter().any(|i| *i.objective() == 3.0));
         assert!(pops[1].individuals().iter().any(|i| *i.objective() == 1.0));
         assert!(pops[2].individuals().iter().any(|i| *i.objective() == 2.0));
+    }
+
+    // Vector-objective migrations. The objective values only tag
+    // individuals here: the generalized policies never read them, and
+    // donor identity is the engine's choice (a Pareto front member),
+    // not the policy's.
+
+    fn vec_pop(objectives: &[Vec<f64>]) -> Population<Bits, Vec<f64>> {
+        Population::new(
+            objectives
+                .iter()
+                .enumerate()
+                .map(|(i, o)| Individual::new(Bits::new(i + 1), o.clone()))
+                .collect(),
+        )
+    }
+
+    fn vec_views(pops: &mut [Population<Bits, Vec<f64>>]) -> Vec<IslandView<'_, Bits, Vec<f64>>> {
+        pops.iter_mut().map(IslandView::new).collect()
+    }
+
+    fn vec_donors(pops: &[Population<Bits, Vec<f64>>]) -> Vec<Individual<Bits, Vec<f64>>> {
+        // One donor per island, in island order: the trait's contract.
+        // Which individual the engine picks is its choice (a front
+        // member); the first individual models that without assuming it.
+        pops.iter().map(|p| p.individuals()[0].clone()).collect()
+    }
+
+    fn vec_objectives(pops: &[Population<Bits, Vec<f64>>]) -> Vec<Vec<f64>> {
+        pops.iter()
+            .flat_map(|p| p.individuals().iter().map(|i| i.objective().clone()))
+            .collect()
+    }
+
+    #[test]
+    fn clockwise_vector_donor_comes_from_left_neighbour() {
+        let mut rng = StdRng::seed_from_u64(101);
+        let mut pops = vec![
+            vec_pop(&[vec![1.0, 0.5], vec![0.2, 0.9]]),
+            vec_pop(&[vec![2.0, 2.0]]),
+            vec_pop(&[vec![3.0, 0.1], vec![0.1, 3.0]]),
+        ];
+        let donors = vec_donors(&pops);
+        let mut islands = vec_views(&mut pops);
+
+        Clockwise::new(1.0).migrate(&donors, &mut islands, &mut rng);
+
+        // Ring: island 0 receives the first donor of island 2, island 1
+        // island 0's, island 2 island 1's (donors are dealt in island
+        // order; only membership is asserted, positions are random).
+        assert!(
+            pops[0]
+                .individuals()
+                .iter()
+                .any(|i| i.objective() == &vec![3.0, 0.1])
+        );
+        assert!(
+            pops[1]
+                .individuals()
+                .iter()
+                .any(|i| i.objective() == &vec![1.0, 0.5])
+        );
+        assert!(
+            pops[2]
+                .individuals()
+                .iter()
+                .any(|i| i.objective() == &vec![2.0, 2.0])
+        );
+        // Nothing was lost: every island kept its size.
+        assert_eq!(pops.iter().map(Population::len).sum::<usize>(), 5);
+    }
+
+    #[test]
+    fn random_assignment_vector_permutes_the_donors() {
+        let mut rng = StdRng::seed_from_u64(102);
+        // Singleton populations: with probability 1.0 each island ends up
+        // holding exactly one donor, so the objective multiset is
+        // preserved (sorted lexicographically only to tag values).
+        let mut pops = vec![
+            vec_pop(&[vec![10.0, 0.0]]),
+            vec_pop(&[vec![20.0, 1.0]]),
+            vec_pop(&[vec![30.0, 2.0]]),
+        ];
+        let donors = vec_donors(&pops);
+        let mut islands = vec_views(&mut pops);
+
+        RandomAssignment::new(1.0).migrate(&donors, &mut islands, &mut rng);
+
+        let mut after = vec_objectives(&pops);
+        // f64 has no total order, so sort lexicographically via the
+        // partial order; the test data is finite and exactly ordered.
+        after.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(
+            after,
+            vec![vec![10.0, 0.0], vec![20.0, 1.0], vec![30.0, 2.0]]
+        );
+    }
+
+    #[test]
+    fn vector_zero_probability_migrates_nothing() {
+        let mut rng = StdRng::seed_from_u64(103);
+        let mut pops = vec![
+            vec_pop(&[vec![1.0, 0.5], vec![0.5, 1.0]]),
+            vec_pop(&[vec![2.0, 0.1]]),
+        ];
+        let donors = vec_donors(&pops);
+        let before = vec_objectives(&pops);
+
+        Clockwise::new(0.0).migrate(&donors, &mut vec_views(&mut pops), &mut rng);
+        RandomAssignment::new(0.0).migrate(&donors, &mut vec_views(&mut pops), &mut rng);
+
+        assert_eq!(before, vec_objectives(&pops));
+    }
+
+    #[test]
+    fn vector_migrations_are_seeded() {
+        let mk = || {
+            vec![
+                vec_pop(&[vec![1.0, 0.5], vec![0.5, 1.0]]),
+                vec_pop(&[vec![2.0, 0.1]]),
+            ]
+        };
+        let mut pops_a = mk();
+        let mut pops_b = mk();
+        let donors_a = vec_donors(&pops_a);
+        let donors_b = vec_donors(&pops_b);
+        let mut rng_a = StdRng::seed_from_u64(104);
+        let mut rng_b = StdRng::seed_from_u64(104);
+
+        Clockwise::new(0.7).migrate(&donors_a, &mut vec_views(&mut pops_a), &mut rng_a);
+        Clockwise::new(0.7).migrate(&donors_b, &mut vec_views(&mut pops_b), &mut rng_b);
+
+        assert_eq!(vec_objectives(&pops_a), vec_objectives(&pops_b));
+    }
+
+    #[test]
+    fn meta_migration_vector_delegates_to_a_bundled_policy() {
+        let mut rng = StdRng::seed_from_u64(105);
+        let mut pops = vec![
+            vec_pop(&[vec![1.0, 1.0]]),
+            vec_pop(&[vec![2.0, 2.0]]),
+            vec_pop(&[vec![3.0, 3.0]]),
+        ];
+        let donors = vec_donors(&pops);
+        let mut islands = vec_views(&mut pops);
+
+        let meta =
+            MetaMigration::<Bits, StdRng, Vec<f64>>::new(vec![Box::new(Clockwise::new(1.0))]);
+        assert_eq!(meta.len(), 1);
+        assert!(!meta.is_empty());
+        meta.migrate(&donors, &mut islands, &mut rng);
+
+        // Same ring effect as the bundled clockwise policy alone.
+        assert!(
+            pops[0]
+                .individuals()
+                .iter()
+                .any(|i| i.objective() == &vec![3.0, 3.0])
+        );
+        assert!(
+            pops[1]
+                .individuals()
+                .iter()
+                .any(|i| i.objective() == &vec![1.0, 1.0])
+        );
+        assert!(
+            pops[2]
+                .individuals()
+                .iter()
+                .any(|i| i.objective() == &vec![2.0, 2.0])
+        );
     }
 }

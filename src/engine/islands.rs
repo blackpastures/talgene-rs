@@ -361,7 +361,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
         if self.evolvers.len() < 2 {
             return;
         }
-        let bests: Vec<Individual<G>> = self
+        let donors: Vec<Individual<G>> = self
             .evolvers
             .iter()
             .map(|ev| ev.population().fittest().clone())
@@ -371,7 +371,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
             .iter_mut()
             .map(|ev| IslandView::new(ev.population_mut()))
             .collect();
-        migrator.migrate(&bests, &mut views, &mut self.rng);
+        migrator.migrate(&donors, &mut views, &mut self.rng);
     }
 }
 
