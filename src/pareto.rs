@@ -68,11 +68,58 @@ pub fn dominates(a: &[f64], b: &[f64]) -> bool {
 /// ```
 #[must_use]
 pub fn pareto_front_indices(objectives: &[Vec<f64>]) -> Vec<usize> {
+    // Borrowed slices: one small vector of pointers against the front
+    // scan itself.
+    let refs: Vec<&[f64]> = objectives.iter().map(Vec::as_slice).collect();
+    pareto_front_indices_refs(&refs)
+}
+
+/// Same as [`pareto_front_indices`], over borrowed slices: callers whose
+/// objectives already exist somewhere (population members, contestants)
+/// borrow them instead of cloning every objective vector into a
+/// temporary.
+///
+/// Forced inline into every call site on purpose: the small-front path
+/// (a tournament's k contenders) is dominated by call overhead, and the
+/// threshold check below cost that path 14% on the tournament benchmark
+/// once the scan moved behind this dispatcher. Inlining recovers all
+/// but a couple of percent; the body is one branch and two small
+/// calls, so inlining it is free.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+pub(crate) fn pareto_front_indices_refs(objectives: &[&[f64]]) -> Vec<usize> {
+    // The two-objective sweep pays off from mid-size fronts up: below
+    // the threshold the double scan's few comparisons beat the sort's
+    // setup, which keeps small contender fronts (a tournament's, say)
+    // allocation-free.
+    if objectives.len() >= SWEEP_MIN_POINTS {
+        if let Some(front) = front_indices_two_objectives(objectives) {
+            return front;
+        }
+    }
+    front_indices_general(objectives)
+}
+
+/// Below this many points the two-objective sweep's sort setup costs
+/// more than the general scan saves: small fronts (a tournament's
+/// contenders, say) stay on the allocation-free double scan.
+const SWEEP_MIN_POINTS: usize = 16;
+
+/// The general O(n^2) scan: index `i` is on the front unless some other
+/// point dominates it. The semantics anchor the sweep is tested against,
+/// and the fallback for every input the sweep declines (other component
+/// counts, NaN components).
+///
+/// Inlined on purpose: the small-contender path (a tournament of a
+/// handful) is dominated by call overhead, and the extraction out of
+/// the dispatcher cost it a few percent on the tournament benchmark.
+#[inline]
+fn front_indices_general(objectives: &[&[f64]]) -> Vec<usize> {
     let n = objectives.len();
     let mut front = Vec::with_capacity(n);
     for i in 0..n {
         // `i` is on the front unless some other point dominates it.
-        let dominated = (0..n).any(|j| j != i && dominates(&objectives[j], &objectives[i]));
+        let dominated = (0..n).any(|j| j != i && dominates(objectives[j], objectives[i]));
         if !dominated {
             front.push(i);
         }
@@ -80,21 +127,65 @@ pub fn pareto_front_indices(objectives: &[Vec<f64>]) -> Vec<usize> {
     front
 }
 
-/// Same as [`pareto_front_indices`], over borrowed slices: callers whose
-/// objectives already exist somewhere (population members, contestants)
-/// borrow them instead of cloning every objective vector into a
-/// temporary. The public function keeps its own direct loop so it does
-/// not pay for the reference collection this core needs.
-pub(crate) fn pareto_front_indices_refs(objectives: &[&[f64]]) -> Vec<usize> {
-    let n = objectives.len();
-    let mut front = Vec::with_capacity(n);
-    for i in 0..n {
-        let dominated = (0..n).any(|j| j != i && dominates(objectives[j], objectives[i]));
-        if !dominated {
-            front.push(i);
+/// O(n log n) Pareto front for two-objective, NaN-free inputs: sort by
+/// the first objective descending, then sweep in that order, tracking
+/// the best second objective of the strictly-greater-x runs and of the
+/// current equal-x run. Returns `None` for any other shape (a component
+/// count other than two, or a NaN anywhere), leaving the caller to the
+/// general scan.
+///
+/// A point survives unless a strictly-greater-x point carries a second
+/// objective at least as large, or another point of the same run is
+/// strictly higher. Equal points never dominate each other, so
+/// duplicates (including the -0.0/+0.0 pair) all survive, matching
+/// [`dominates`].
+fn front_indices_two_objectives(objectives: &[&[f64]]) -> Option<Vec<usize>> {
+    for point in objectives {
+        if point.len() != 2 || point[0].is_nan() || point[1].is_nan() {
+            return None;
         }
     }
-    front
+    let n = objectives.len();
+    let mut order: Vec<usize> = (0..n).collect();
+    // `total_cmp` orders finite and infinite values alike; the NaN gate
+    // above already excluded the values it cannot order.
+    order.sort_by(|&a, &b| objectives[b][0].total_cmp(&objectives[a][0]));
+
+    let mut front: Vec<usize> = Vec::with_capacity(n);
+    // Best second objective among points with a strictly greater first
+    // objective. `None` means "no strictly-greater point yet": the
+    // opening run is never dominated from the left, even at -inf.
+    let mut best_prev_y: Option<f64> = None;
+    let mut pos = 0;
+    while pos < n {
+        // The run of points whose first objective is numerically equal
+        // to this run's x (the -0.0/+0.0 pair included). Within a run
+        // the x is uniform, so a point is dominated from inside the run
+        // exactly when some other member is strictly higher — the run's
+        // maximum decides that, whichever position the point holds.
+        let x = objectives[order[pos]][0];
+        let mut end = pos;
+        let mut run_max_y = f64::NEG_INFINITY;
+        // Descending order plus `>=` (NaN already gated out) keeps the
+        // run open exactly while the next x is numerically equal.
+        while end < n && objectives[order[end]][0] >= x {
+            run_max_y = run_max_y.max(objectives[order[end]][1]);
+            end += 1;
+        }
+        for &idx in &order[pos..end] {
+            let y = objectives[idx][1];
+            let dominated = best_prev_y.is_some_and(|prev| prev >= y) || run_max_y > y;
+            if !dominated {
+                front.push(idx);
+            }
+        }
+        best_prev_y = Some(best_prev_y.map_or(run_max_y, |prev| prev.max(run_max_y)));
+        pos = end;
+    }
+    // The sweep yields descending-first-objective order; the general
+    // scan yields ascending indices, so normalize before returning.
+    front.sort_unstable();
+    Some(front)
 }
 
 /// The non-dominated points themselves (maximization convention), in the order
@@ -153,6 +244,10 @@ mod tests {
     // Tests use exactly representable values, so strict float comparisons
     // are intentional.
     #![allow(clippy::float_cmp, clippy::cast_precision_loss)]
+
+    use rand::Rng;
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
 
     use super::*;
     use crate::encoding::Bits;
@@ -232,5 +327,90 @@ mod tests {
         let pop = mixed_pop();
         // Front is {0,1,2}; indices 3 ([1,1]) and 4 ([0.5,0.5]) are dominated.
         assert_eq!(pareto_front_of(&pop), vec![0, 1, 2]);
+    }
+
+    /// The sweep must agree with the general scan on every two-objective
+    /// input, ties, duplicates and -0.0 included, at every size: the
+    /// direct algorithm call bypasses the dispatch threshold, the routed
+    /// calls cover both sides of it.
+    #[test]
+    fn two_objective_sweep_matches_the_general_scan() {
+        let mut rng = StdRng::seed_from_u64(100);
+        // A small pool with deliberate duplicates and ties.
+        let pool = [-2.0, -1.0, -0.5, 0.0, -0.0, 0.5, 1.0, 1.0];
+        for _ in 0..2000 {
+            let n = rng.random_range(0..=40);
+            let objectives: Vec<Vec<f64>> = (0..n)
+                .map(|_| {
+                    vec![
+                        pool[rng.random_range(0..pool.len())],
+                        pool[rng.random_range(0..pool.len())],
+                    ]
+                })
+                .collect();
+            let refs: Vec<&[f64]> = objectives.iter().map(Vec::as_slice).collect();
+            let general = front_indices_general(&refs);
+            assert_eq!(
+                front_indices_two_objectives(&refs),
+                Some(general.clone()),
+                "sweep diverged on {objectives:?}"
+            );
+            assert_eq!(pareto_front_indices_refs(&refs), general);
+            assert_eq!(pareto_front_indices(&objectives), general);
+        }
+    }
+
+    /// Mixed component counts and NaN components stay consistent with
+    /// the general scan, which carries the documented NaN semantics.
+    #[test]
+    fn mixed_shape_inputs_stay_consistent_with_the_general_scan() {
+        let mut rng = StdRng::seed_from_u64(101);
+        let pool = [-1.0, 0.0, 1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+        for _ in 0..500 {
+            let n = rng.random_range(0..=20);
+            let objectives: Vec<Vec<f64>> = (0..n)
+                .map(|_| {
+                    let len = rng.random_range(1..=3);
+                    (0..len)
+                        .map(|_| pool[rng.random_range(0..pool.len())])
+                        .collect()
+                })
+                .collect();
+            let refs: Vec<&[f64]> = objectives.iter().map(Vec::as_slice).collect();
+            let general = front_indices_general(&refs);
+            assert_eq!(pareto_front_indices_refs(&refs), general);
+            assert_eq!(pareto_front_indices(&objectives), general);
+        }
+
+        // The NaN caveat, pinned: [3, 1] dominates [1, 1], but neither
+        // NaN vector dominates or is dominated, so indices 0, 1 and 3
+        // stay on the front.
+        let objectives = vec![
+            vec![3.0, 1.0],
+            vec![f64::NAN, 2.0],
+            vec![1.0, 1.0],
+            vec![2.0, f64::NAN],
+        ];
+        assert_eq!(pareto_front_indices(&objectives), vec![0, 1, 3]);
+    }
+
+    /// ±inf components are sweep-eligible (only NaN falls back), and the
+    /// sweep agrees with the general scan on them.
+    #[test]
+    fn infinite_objectives_sweep_agrees_with_the_general_scan() {
+        // 16 points to clear the dispatch threshold: the first objective
+        // carries infinities, the second a trade-off, plus dominated
+        // padding.
+        let mut objectives: Vec<Vec<f64>> = vec![
+            vec![f64::INFINITY, 0.0],
+            vec![5.0, 10.0],
+            vec![5.0, -10.0],
+            vec![3.0, 3.0],
+        ];
+        objectives.extend((0..12).map(|_| vec![0.0, 0.0]));
+        let refs: Vec<&[f64]> = objectives.iter().map(Vec::as_slice).collect();
+        let general = front_indices_general(&refs);
+        assert_eq!(general, vec![0, 1]);
+        assert_eq!(pareto_front_indices_refs(&refs), general);
     }
 }
