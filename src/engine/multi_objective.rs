@@ -1,5 +1,5 @@
 //! The multi-objective engine: [`MultiObjectiveEvolver`], the
-//! vector-objective counterpart of the scalar
+//! counterpart of the scalar
 //! [`Evolver`](crate::engine::Evolver), built on the same shared engine
 //! core.
 //!

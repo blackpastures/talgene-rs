@@ -136,7 +136,7 @@ pub struct MultiObjectiveGeneration<G: Genome> {
 
 impl<G: Genome> MultiObjectiveGeneration<G> {
     /// Crate-internal constructor for front-reporting engines
-    /// (multi-objective evolution, the vector island model).
+    /// (the multi-objective engine and island model).
     pub(crate) fn new(
         index: usize,
         population: Arc<Population<G, Vec<f64>>>,

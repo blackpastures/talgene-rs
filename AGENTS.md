@@ -89,6 +89,14 @@ cargo run --example onemax        # CI example smoke test
   `validate_bounds` in `src/operator/mod.rs`, and CHANGELOG 0.1.1.
 - Bounded real-coded operators fold out-of-bounds values back into range
   by reflection (`mirror_into_bounds`), not by clamping.
+- Multi-objective naming convention: "Pareto" marks mechanisms defined
+  by the dominance relation or front (`pareto` module, `ParetoTournament`,
+  `ParetoSurvival`, `ParetoFrontSelector`); "MultiObjective" marks
+  track-level types (`MultiObjectiveEvolver`, `MultiObjectiveIslands`,
+  `MultiObjectiveGeneration`, `MultiObjectiveRunResult`,
+  `MultiObjectiveStopCondition`); scalar types carry no prefix. Prose
+  says "multi-objective" for the track and reserves "vector" for
+  literal `Vec<f64>` type contrast.
 
 ## Commits and releases
 

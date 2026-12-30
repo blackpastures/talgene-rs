@@ -45,7 +45,7 @@ component of talgene takes a `rand` RNG.
 - Three encodings (`Bits`, `Permutation`, `Floats`) and small capability
   traits for custom genomes.
 - Generational, steady-state and island-model engines, plus native
-  multi-objective (Pareto) evolution.
+  multi-objective evolution.
 - Deterministic: seed the RNG and a run reproduces exactly.
 - Minimal dependencies: `rand` by default; `rayon` and `serde` are opt-in.
 
@@ -179,8 +179,8 @@ Four small traits cover everything that changes a population:
   continuous noise (`Gaussian`, `Polynomial`), or random-gene redraws
   (`Redraw`).
 - `Survival` decides which individuals reach the next generation: elite
-  carry-over (`FitnessSurvival`, the default) or, for vector objectives,
-  Pareto front preservation (`ParetoSurvival`).
+  carry-over (`FitnessSurvival`, the default) or, for multi-objective
+  runs, Pareto front preservation (`ParetoSurvival`).
 
 Operators are interchangeable values: the evolver stores them as trait
 objects, and the [operator module
@@ -209,9 +209,10 @@ Evolver::random(size, init, fitness, rng)   // builder …
 ```
 
 The defaults keep a bare builder search-ready: tournament selection of
-size 2 (a `ParetoTournament` of size 2 for vector objectives), survival
-that carries one elite each generation (`ParetoSurvival` preserving the
-front for vector objectives), and operator rates of `1.0`. Crossover and
+size 2 (a `ParetoTournament` of size 2 for multi-objective runs),
+survival that carries one elite each generation (`ParetoSurvival`
+preserving the front for multi-objective runs), and operator rates of
+`1.0`. Crossover and
 mutation are opt-in: without `.cross(..)`, offspring clone a single
 parent, and without `.mutate(..)`, no new genetic material ever enters
 the population, so configure at least a mutator for a run to search.
@@ -252,7 +253,7 @@ Any combination of conditions stops the run as soon as one fires:
 - `stop_on_stagnation(limit)`: no improvement for `limit` generations.
 - `stop_on_solution()` with `solution_when(pred)`: the answer you define.
 - `stop_when(StopWhen::new(..))`: any predicate over the generation
-  (`MultiObjectiveGeneration` for vector objectives).
+  (`MultiObjectiveGeneration` for multi-objective runs).
 
 `run()` returns a `RunResult`: the best individual ever seen (`best()`),
 the number of generations and evaluations it took, and the elapsed time.
@@ -290,7 +291,7 @@ Two build-level knobs move the needle more than anything else:
   their best individuals through a `Migrator`: ring, star, fully
   connected, hypercube, random graph, random assignment, or your own.
   [`MultiObjectiveIslands`](https://github.com/blackpastures/talgene-rs/blob/main/src/engine/multi_objective_islands.rs)
-  is the vector-objective counterpart: it moves a randomly chosen member
+  is the multi-objective counterpart: it moves a randomly chosen member
   of each island's Pareto front instead of a single ranked individual,
   and the objective-agnostic topologies (ring, random assignment) place
   them.

@@ -91,7 +91,7 @@ use crate::pareto::pareto_front_of;
 use super::islands::DEFAULT_MIGRATION_PERIOD;
 use super::migration::{IslandView, Migrator};
 
-/// The island model over vector objectives: `num_islands` independent
+/// The multi-objective island model: `num_islands` independent
 /// [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver)s of
 /// `size` individuals each, bred in lockstep and optionally connected
 /// by a [`Migrator`].

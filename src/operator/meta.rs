@@ -280,7 +280,7 @@ mod tests {
         }
     }
 
-    /// The vector-objective bundle draws from the dominance selectors.
+    /// The multi-objective bundle draws from the dominance selectors.
     /// With every individual a contestant, both bundled operators pick
     /// front members only, so the dominated individual never surfaces.
     #[test]

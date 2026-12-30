@@ -106,7 +106,7 @@ pub struct MultiObjectiveRunResult<G: Genome> {
 
 impl<G: Genome> MultiObjectiveRunResult<G> {
     /// Crate-internal constructor for front-reporting engines
-    /// (multi-objective evolution, the vector island model): no best
+    /// (the multi-objective engine and island model): no best
     /// individual, the front carries the run's result.
     pub(crate) fn new(
         generation: MultiObjectiveGeneration<G>,

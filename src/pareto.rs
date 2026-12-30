@@ -5,7 +5,7 @@
 //! [`Evolver`](crate::engine::Evolver). Negate minimization objectives per
 //! component with [`minimize`](crate::minimize::minimize).
 //!
-//! The utilities rank the vector-objective search of
+//! The utilities rank the multi-objective search of
 //! [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver) and the
 //! Pareto operators: [`ParetoTournament`](crate::operator::ParetoTournament),
 //! [`ParetoFrontSelector`](crate::operator::ParetoFrontSelector) and

@@ -66,7 +66,7 @@
 //!   [`WeightedSum`](scalarize::WeightedSum)) or constraint penalties
 //!   ([`penalize`](scalarize::penalize)) into the single fitness an
 //!   [`Evolver`] maximizes.
-//! - Native multi-objective ([Pareto evolution](pareto)): when the
+//! - Native multi-objective evolution: when the
 //!   objectives genuinely conflict, carry a vector objective
 //!   (`Individual<G, Vec<f64>>`) and let [`MultiObjectiveEvolver`] preserve the
 //!   Pareto front instead of scalarizing, with [`ParetoTournament`] and
@@ -74,6 +74,17 @@
 //!   [`dominates`](pareto::dominates) /
 //!   [`pareto_front`](pareto::pareto_front) utilities. Iterations
 //!   yield [`MultiObjectiveGeneration`]s and `run` returns a [`MultiObjectiveRunResult`].
+//!
+//! ## Naming
+//!
+//! Two prefixes mark the multi-objective track. `Pareto` names
+//! mechanisms defined by the dominance relation or the front: the
+//! [`pareto`] utilities, [`ParetoTournament`], [`ParetoSurvival`] and
+//! [`ParetoFrontSelector`]. `MultiObjective` names track-level types:
+//! the engines ([`MultiObjectiveEvolver`], [`MultiObjectiveIslands`])
+//! and the artifacts a run produces ([`MultiObjectiveGeneration`],
+//! [`MultiObjectiveRunResult`], [`MultiObjectiveStopCondition`]).
+//! Scalar search carries no prefix: it is the default track.
 //!
 //! ## Encodings
 //!

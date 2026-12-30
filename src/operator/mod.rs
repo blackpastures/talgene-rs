@@ -35,7 +35,7 @@
 //! - [`ParetoFrontSelector`]: uniform pick among the population's Pareto front.
 //!
 //! [`Random`] ignores objectives entirely and implements both
-//! instantiations, so the uniform baseline works in vector-objective
+//! instantiations, so the uniform baseline works in multi-objective
 //! runs as well.
 //!
 //! ## Crossover
