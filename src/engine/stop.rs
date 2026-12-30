@@ -25,8 +25,9 @@ pub trait StopCondition<G: Genome>: Send + Sync {
 /// A termination condition checked after every multi-objective generation.
 ///
 /// The [`ParetoGeneration`] counterpart of [`StopCondition`]: composable
-/// in the same way, checked by
-/// [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver). The
+/// in the same way, checked by the multi-objective engines
+/// ([`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver),
+/// [`MultiObjectiveIslands`](crate::engine::MultiObjectiveIslands)). The
 /// kind-agnostic conditions ([`MaxGenerations`], [`MaxEvaluations`],
 /// [`SolutionFound`], [`StopWhen`]) implement both traits; conditions
 /// built on the scalar summary ([`FitnessTarget`], [`NoImprovement`]) do
