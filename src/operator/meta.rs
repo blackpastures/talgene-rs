@@ -123,12 +123,13 @@ impl<G: Seq, R: Rng> Mutator<G, R> for MetaMutation<G, R> {
 /// Mirrors [`MetaCrossover`] / [`MetaMutation`] for the selection stage.
 ///
 /// The objective type `O` follows [`Selector`]'s and defaults to `f64`
-/// (the scalar case); `MetaSelector::<_, _, Vec<f64>>` bundles the
-/// dominance selectors
+/// (the scalar case); `MetaSelector::<_, _, Vec<f64>>` bundles operators
+/// whose objectives are [`Vec<f64>`]: the dominance selectors
 /// [`ParetoTournament`](crate::operator::ParetoTournament) and
-/// [`FrontSelector`](crate::operator::FrontSelector). Bundles are
-/// homogeneous by type: a scalar selector and a dominance selector are
-/// different trait objects and cannot mix.
+/// [`FrontSelector`](crate::operator::FrontSelector), plus objective-agnostic
+/// ones like [`Random`](crate::operator::Random). Bundles are homogeneous
+/// by type: a scalar selector and a dominance selector are different trait
+/// objects and cannot mix.
 ///
 /// ```
 /// use talgene::prelude::*;
@@ -141,10 +142,11 @@ impl<G: Seq, R: Rng> Mutator<G, R> for MetaMutation<G, R> {
 ///     Individual::new(Bits::from_bools(&[false, true]), vec![2.0, 1.0]),
 /// ]);
 /// // Two conflicting objectives: both individuals are non-dominated,
-/// // so every draw returns one of them.
+/// // so every draw returns one of them, whichever operator it picks.
 /// let sel = MetaSelector::<_, _, Vec<f64>>::new(vec![
 ///     Box::new(ParetoTournament::new(2)) as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
 ///     Box::new(FrontSelector),
+///     Box::new(Random),
 /// ]);
 /// let picked = sel.select(&pop, &mut rng);
 /// assert!(
@@ -305,6 +307,45 @@ mod tests {
                 "picked {obj:?} must be a front member"
             );
         }
+    }
+
+    /// `Random` joins the dominance selectors through the same trait
+    /// object: the bundle's reach widens to the whole population,
+    /// dominated individuals included. (The front-guarantee test above
+    /// stays dominance-only on purpose: adding `Random` there would
+    /// legitimately let the dominated individual be picked.)
+    #[test]
+    fn meta_selector_bundle_with_random_reaches_the_whole_population() {
+        // Maximize convention: [0, 0] is dominated; the other two form
+        // the front.
+        let pop = Population::new(vec![
+            Individual::new(Bits::from_bools(&[true, false]), vec![2.0, 1.0]),
+            Individual::new(Bits::from_bools(&[false, true]), vec![1.0, 2.0]),
+            Individual::new(Bits::from_bools(&[true, true]), vec![0.0, 0.0]),
+        ]);
+        let mut rng = StdRng::seed_from_u64(8);
+        let sel = MetaSelector::<_, _, Vec<f64>>::new(vec![
+            Box::new(Random) as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
+            Box::new(ParetoTournament::new(3))
+                as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
+            Box::new(FrontSelector),
+        ]);
+        let mut saw_dominated = false;
+        for _ in 0..64 {
+            let obj = sel.select(&pop, &mut rng).objective();
+            assert!(
+                obj == &vec![2.0, 1.0] || obj == &vec![1.0, 2.0] || obj == &vec![0.0, 0.0],
+                "picked {obj:?} must be a population member"
+            );
+            if obj == &vec![0.0, 0.0] {
+                saw_dominated = true;
+                break;
+            }
+        }
+        assert!(
+            saw_dominated,
+            "the bundle must reach dominated individuals through Random"
+        );
     }
 
     #[test]
