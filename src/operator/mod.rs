@@ -32,10 +32,10 @@
 //!
 //! - [`ParetoTournament`]: `size` random contenders, a random one of
 //!   those on the contestants' Pareto front.
-//! - [`FrontSelector`]: uniform pick among the population's Pareto front.
+//! - [`ParetoFrontSelector`]: uniform pick among the population's Pareto front.
 //!
 //! [`Random`] ignores objectives entirely and implements both
-//! instantiations, so the uniform baseline works in vector-objective
+//! instantiations, so the uniform baseline works in multi-objective
 //! runs as well.
 //!
 //! ## Crossover
@@ -175,7 +175,7 @@ pub use crossover::{
 pub use meta::{MetaCrossover, MetaMutation, MetaSelector};
 pub use mutation::{BitFlip, Gaussian, Inversion, Mutator, Polynomial, Redraw, Shuffle, Swap};
 pub use selection::{
-    Boltzmann, ExponentialRank, FrontSelector, LinearRank, Neighborhood, ParetoTournament, Random,
-    Roulette, Selector, StochasticUniversal, Tournament, Truncation,
+    Boltzmann, ExponentialRank, LinearRank, Neighborhood, ParetoFrontSelector, ParetoTournament,
+    Random, Roulette, Selector, StochasticUniversal, Tournament, Truncation,
 };
 pub use survival::{FitnessSurvival, ParetoSurvival, Survival};

@@ -124,7 +124,7 @@ fn bench_multiobjective(c: &mut Criterion) {
                 black_box(&objectives),
                 StdRng::seed_from_u64(7),
             )
-            .select(FrontSelector)
+            .select(ParetoFrontSelector)
             .cross(SinglePoint)
             .mutate(BitFlip)
             .max_generations(60)

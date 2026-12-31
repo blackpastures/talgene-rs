@@ -1,6 +1,6 @@
-//! The evolution engine: [`Generation`] and [`ParetoGeneration`]
+//! The evolution engine: [`Generation`] and [`MultiObjectiveGeneration`]
 //! snapshots, composable termination conditions ([`StopCondition`],
-//! [`ParetoStopCondition`]), and the drivers: [`Evolver`] and
+//! [`MultiObjectiveStopCondition`]), and the drivers: [`Evolver`] and
 //! [`MultiObjectiveEvolver`] for scalar and vector objectives,
 //! [`SteadyStateEvolver`] for steady-state breeding, [`Islands`] and
 //! [`MultiObjectiveIslands`] for the scalar and vector island models.
@@ -45,10 +45,10 @@
 //!
 //! The split extends to the types a run produces. Scalar iterations yield
 //! [`Generation`]s and [`Evolver::run`] a [`RunResult`] owning the best
-//! individual; multi-objective iterations yield [`ParetoGeneration`]s
+//! individual; multi-objective iterations yield [`MultiObjectiveGeneration`]s
 //! carrying the front, and [`MultiObjectiveEvolver::run`] a
-//! [`ParetoRunResult`] owning the final front. Termination follows the
-//! same pattern: [`StopCondition`] and [`ParetoStopCondition`] are
+//! [`MultiObjectiveRunResult`] owning the final front. Termination follows the
+//! same pattern: [`StopCondition`] and [`MultiObjectiveStopCondition`] are
 //! separate traits, and the kind-agnostic conditions ([`MaxGenerations`],
 //! [`MaxEvaluations`], [`SolutionFound`], [`StopWhen`]) implement both,
 //! so a budget or a `solution_when` predicate works on either engine
@@ -69,7 +69,7 @@ mod steady_state;
 mod stop;
 
 pub use evolver::Evolver;
-pub use generation::{Generation, ParetoGeneration};
+pub use generation::{Generation, MultiObjectiveGeneration};
 pub use islands::Islands;
 pub use migration::{
     Clockwise, FullyConnected, Hypercube, IslandView, MetaMigration, Migrator, RandomAssignment,
@@ -77,10 +77,10 @@ pub use migration::{
 };
 pub use multi_objective::MultiObjectiveEvolver;
 pub use multi_objective_islands::MultiObjectiveIslands;
-pub use result::{ParetoRunResult, RunResult};
+pub use result::{MultiObjectiveRunResult, RunResult};
 pub use steady_state::SteadyStateEvolver;
 pub use stop::{
-    FitnessTarget, MaxEvaluations, MaxGenerations, NoImprovement, ParetoStopCondition,
+    FitnessTarget, MaxEvaluations, MaxGenerations, MultiObjectiveStopCondition, NoImprovement,
     SolutionFound, StopCondition, StopWhen,
 };
 
