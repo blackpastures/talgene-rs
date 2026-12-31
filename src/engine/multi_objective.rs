@@ -219,7 +219,7 @@ where
     /// Mark the run finished as soon as any termination condition fires on
     /// `generation`.
     fn check_finished(&mut self, generation: &MultiObjectiveGeneration<G>) {
-        if self.conditions.iter().any(|c| c.stop(generation)) {
+        if self.conditions.iter().any(|c| c.should_stop(generation)) {
             self.core.finished = true;
         }
     }

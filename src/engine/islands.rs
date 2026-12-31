@@ -348,7 +348,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
         );
         self.index += 1;
 
-        if self.conditions.iter().any(|c| c.stop(&generation)) {
+        if self.conditions.iter().any(|c| c.should_stop(&generation)) {
             self.finished = true;
         }
         generation

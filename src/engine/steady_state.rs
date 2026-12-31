@@ -588,7 +588,7 @@ where
         );
         self.index += 1;
 
-        if self.conditions.iter().any(|c| c.stop(&generation)) {
+        if self.conditions.iter().any(|c| c.should_stop(&generation)) {
             self.finished = true;
         }
 
