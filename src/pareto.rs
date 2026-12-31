@@ -8,7 +8,7 @@
 //! The utilities rank the multi-objective search of
 //! [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver) and the
 //! Pareto operators: [`ParetoTournament`](crate::operator::ParetoTournament),
-//! [`ParetoFrontSelector`](crate::operator::ParetoFrontSelector) and
+//! [`ParetoFrontSelection`](crate::operator::ParetoFrontSelection) and
 //! [`ParetoSurvival`](crate::operator::ParetoSurvival).
 
 use crate::genome::Genome;

@@ -70,7 +70,7 @@
 //!   objectives genuinely conflict, carry a vector objective
 //!   (`Individual<G, Vec<f64>>`) and let [`MultiObjectiveEvolver`] preserve the
 //!   Pareto front instead of scalarizing, with [`ParetoTournament`] and
-//!   [`ParetoFrontSelector`] selectors, [`ParetoSurvival`] front preservation and
+//!   [`ParetoFrontSelection`] selectors, [`ParetoSurvival`] front preservation and
 //!   [`dominates`](pareto::dominates) /
 //!   [`pareto_front`](pareto::pareto_front) utilities. Iterations
 //!   yield [`MultiObjectiveGeneration`]s and `run` returns a [`MultiObjectiveRunResult`].
@@ -80,7 +80,7 @@
 //! Two prefixes mark the multi-objective track. `Pareto` names
 //! mechanisms defined by the dominance relation or the front: the
 //! [`pareto`] utilities, [`ParetoTournament`], [`ParetoSurvival`] and
-//! [`ParetoFrontSelector`]. `MultiObjective` names track-level types:
+//! [`ParetoFrontSelection`]. `MultiObjective` names track-level types:
 //! the engines ([`MultiObjectiveEvolver`], [`MultiObjectiveIslands`])
 //! and the artifacts a run produces ([`MultiObjectiveGeneration`],
 //! [`MultiObjectiveRunResult`], [`MultiObjectiveStopCondition`]).
@@ -155,8 +155,8 @@ pub use crate::individual::{Individual, Population};
 pub use crate::minimize::minimize;
 pub use crate::operator::{
     Arithmetic, BitFlip, Blend, Boltzmann, Cross, Cycle, ExponentialRank, FitnessSurvival,
-    Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
-    MultiPoint, Mutate, Neighborhood, OrderCross, ParetoFrontSelector, ParetoSurvival,
+    Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelection,
+    MultiPoint, Mutate, Neighborhood, OrderCross, ParetoFrontSelection, ParetoSurvival,
     ParetoTournament, PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw,
     Roulette, Select, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survive, Swap,
     Tournament, Truncation, Uniform,
@@ -182,8 +182,8 @@ pub mod prelude {
     pub use crate::minimize::minimize;
     pub use crate::operator::{
         Arithmetic, BitFlip, Blend, Boltzmann, Cross, Cycle, ExponentialRank, FitnessSurvival,
-        Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
-        MultiPoint, Mutate, Neighborhood, OrderCross, ParetoFrontSelector, ParetoSurvival,
+        Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelection,
+        MultiPoint, Mutate, Neighborhood, OrderCross, ParetoFrontSelection, ParetoSurvival,
         ParetoTournament, PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw,
         Roulette, Select, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survive,
         Swap, Tournament, Truncation, Uniform,

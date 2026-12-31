@@ -56,9 +56,9 @@ cargo run --example onemax        # CI example smoke test
   evaluated once per individual.
 - `src/operator/`: `selection.rs`, `crossover.rs`, `mutation.rs`,
   `survival.rs`; the Pareto operators live with the scalar ones
-  (`ParetoTournament`/`ParetoFrontSelector` in `selection.rs`,
+  (`ParetoTournament`/`ParetoFrontSelection` in `selection.rs`,
   `ParetoSurvival` in `survival.rs`); `meta.rs` holds the
-  meta-operators (`MetaSelector`/`MetaCrossover`/`MetaMutation`);
+  meta-operators (`MetaSelection`/`MetaCrossover`/`MetaMutation`);
   `real.rs` holds the shared bounded real-coded helpers; `mod.rs`
   is the facade.
 - `src/engine/`: the drivers and the run types: `core.rs` (the shared
@@ -91,7 +91,7 @@ cargo run --example onemax        # CI example smoke test
   by reflection (`mirror_into_bounds`), not by clamping.
 - Multi-objective naming convention: "Pareto" marks mechanisms defined
   by the dominance relation or front (`pareto` module, `ParetoTournament`,
-  `ParetoSurvival`, `ParetoFrontSelector`); "MultiObjective" marks
+  `ParetoSurvival`, `ParetoFrontSelection`); "MultiObjective" marks
   track-level types (`MultiObjectiveEvolver`, `MultiObjectiveIslands`,
   `MultiObjectiveGeneration`, `MultiObjectiveRunResult`,
   `MultiObjectiveStopCondition`); scalar types carry no prefix. Prose

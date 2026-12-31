@@ -37,7 +37,7 @@
 //!
 //! - [`ParetoTournament`]: `size` random contenders, a random one of
 //!   those on the contestants' Pareto front.
-//! - [`ParetoFrontSelector`]: uniform pick among the population's Pareto front.
+//! - [`ParetoFrontSelection`]: uniform pick among the population's Pareto front.
 
 use rand::Rng;
 
@@ -53,7 +53,7 @@ use crate::sampling::sample_indices;
 /// `Box<dyn Select<G, R> + Send + Sync>`.
 ///
 /// The objective type `O` defaults to `f64` (the scalar case). The
-/// multi-objective built-ins [`ParetoTournament`] and [`ParetoFrontSelector`]
+/// multi-objective built-ins [`ParetoTournament`] and [`ParetoFrontSelection`]
 /// implement `Select<G, R, Vec<f64>>`.
 pub trait Select<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
     /// Select one individual from `population`.
@@ -655,9 +655,9 @@ impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for ParetoTournament {
 /// individual is non-dominated this is exactly uniform
 /// [`Random`](crate::operator::Random) selection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ParetoFrontSelector;
+pub struct ParetoFrontSelection;
 
-impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for ParetoFrontSelector {
+impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for ParetoFrontSelection {
     fn select<'a>(
         &self,
         population: &'a Population<G, Vec<f64>>,
@@ -1022,7 +1022,7 @@ mod tests {
     fn front_selector_picks_a_front_member() {
         let pop = mixed_pop();
         let mut rng = StdRng::seed_from_u64(2);
-        let sel = ParetoFrontSelector;
+        let sel = ParetoFrontSelection;
         for _ in 0..64 {
             let picked = sel.select(&pop, &mut rng);
             assert!(is_front_member(picked.objective()));

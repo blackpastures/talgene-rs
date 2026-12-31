@@ -11,7 +11,7 @@
 //! inherently different: instead of one scalar fitness there is Pareto
 //! dominance, implemented by the [`pareto`](crate::pareto) utilities and
 //! the Pareto operators ([`ParetoTournament`](crate::operator::ParetoTournament),
-//! [`ParetoFrontSelector`](crate::operator::ParetoFrontSelector) and
+//! [`ParetoFrontSelection`](crate::operator::ParetoFrontSelection) and
 //! [`ParetoSurvival`](crate::operator::ParetoSurvival)).
 //!
 //! # Quick start

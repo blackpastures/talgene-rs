@@ -186,7 +186,7 @@ Operators are interchangeable values: the evolver stores them as trait
 objects, and the [operator module
 docs](https://github.com/blackpastures/talgene-rs/blob/main/src/operator/mod.rs)
 carry the full catalogue with a note on each. To add your own, implement
-the trait. `MetaSelector`, `MetaCrossover` and `MetaMutation` bundle
+the trait. `MetaSelection`, `MetaCrossover` and `MetaMutation` bundle
 several operators of one kind and pick one at random per application.
 
 One encoding caveat worth knowing: segment-swapping crossovers are not

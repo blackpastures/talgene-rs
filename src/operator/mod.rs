@@ -32,7 +32,7 @@
 //!
 //! - [`ParetoTournament`]: `size` random contenders, a random one of
 //!   those on the contestants' Pareto front.
-//! - [`ParetoFrontSelector`]: uniform pick among the population's Pareto front.
+//! - [`ParetoFrontSelection`]: uniform pick among the population's Pareto front.
 //!
 //! [`Random`] ignores objectives entirely and implements both
 //! instantiations, so the uniform baseline works in multi-objective
@@ -96,12 +96,12 @@
 //!
 //! ## Meta-operators
 //!
-//! [`MetaSelector`], [`MetaCrossover`] and [`MetaMutation`] hold several
+//! [`MetaSelection`], [`MetaCrossover`] and [`MetaMutation`] hold several
 //! operators of one kind and pick one at random per application, useful
 //! for mixing exploration and exploitation:
 //!
-//! [`MetaSelector`] follows the objective type of [`Select`]: the
-//! default bundle is scalar, and `MetaSelector::<_, _, Vec<f64>>` holds
+//! [`MetaSelection`] follows the objective type of [`Select`]: the
+//! default bundle is scalar, and `MetaSelection::<_, _, Vec<f64>>` holds
 //! the dominance selectors and objective-agnostic ones like [`Random`].
 //! Bundles are homogeneous by type. Cross and mutation never see
 //! objectives, so their meta-operators take no objective type.
@@ -172,10 +172,10 @@ pub use crossover::{
     Arithmetic, Blend, Cross, Cycle, HalfUniform, MultiPoint, OrderCross, PartialMatched,
     PositionBased, PrefixOrder, SimulatedBinary, SinglePoint, Uniform,
 };
-pub use meta::{MetaCrossover, MetaMutation, MetaSelector};
+pub use meta::{MetaCrossover, MetaMutation, MetaSelection};
 pub use mutation::{BitFlip, Gaussian, Inversion, Mutate, Polynomial, Redraw, Shuffle, Swap};
 pub use selection::{
-    Boltzmann, ExponentialRank, LinearRank, Neighborhood, ParetoFrontSelector, ParetoTournament,
+    Boltzmann, ExponentialRank, LinearRank, Neighborhood, ParetoFrontSelection, ParetoTournament,
     Random, Roulette, Select, StochasticUniversal, Tournament, Truncation,
 };
 pub use survival::{FitnessSurvival, ParetoSurvival, Survive};
