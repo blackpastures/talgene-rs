@@ -65,7 +65,7 @@ cargo run --example onemax        # CI example smoke test
   engine core and the `engine_api!` builder macro), `evolver.rs`
   (`Evolver`), `multi_objective.rs` (`MultiObjectiveEvolver`),
   `steady_state.rs` (`SteadyStateEvolver`), `islands.rs` (`Islands`),
-  `migration.rs` (`Migrator`, the topologies, `MetaMigration`),
+  `migration.rs` (`Migrate`, the topologies, `MetaMigration`),
   `generation.rs` (snapshots), `result.rs` (run outcomes), `stop.rs`
   (termination conditions); `mod.rs` is the facade.
 - `src/pareto.rs`: Pareto dominance and front utilities.

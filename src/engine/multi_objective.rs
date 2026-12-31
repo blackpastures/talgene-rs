@@ -56,7 +56,7 @@ use crate::engine::{
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operator::{Crossover, Mutator, ParetoSurvival, ParetoTournament, Selector, Survival};
+use crate::operator::{Cross, Mutate, ParetoSurvival, ParetoTournament, Select, Survive};
 use crate::pareto::pareto_front_of;
 
 /// Multi-objective evolution: a fluent builder and an iterator of
@@ -81,7 +81,7 @@ use crate::pareto::pareto_front_of;
 /// # Defaults
 ///
 /// - Selection: [`ParetoTournament`] of size 2.
-/// - Survival: [`ParetoSurvival`] preserving the Pareto front of parents
+/// - Survive: [`ParetoSurvival`] preserving the Pareto front of parents
 ///   and offspring (`front_elitism` on).
 /// - No crossover / no mutation until configured. Without a mutation
 ///   operator, no new genetic material ever enters the population:

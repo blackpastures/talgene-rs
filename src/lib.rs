@@ -36,8 +36,8 @@
 //! - [`Individual`] / [`Population`]: a genome paired with its cached
 //!   fitness. Fitness is computed once and never re-evaluated by selection
 //!   or comparisons.
-//! - [Operators](operator): [`Selector`], [`Crossover`], [`Mutator`] and
-//!   [`Survival`] are small, object-safe traits; the built-in
+//! - [Operators](operator): [`Select`], [`Cross`], [`Mutate`] and
+//!   [`Survive`] are small, object-safe traits; the built-in
 //!   implementations cover selection (tournament, roulette, rank,
 //!   exponential-rank, neighborhood, …), recombination (single/multi
 //!   point, uniform, half-uniform, cycle, prefix-order, order-based,
@@ -54,7 +54,7 @@
 //!   population instead of whole generations.
 //! - [`Islands`]: the island model, several [`Evolver`]s evolving
 //!   independent populations in lockstep, exchanging their best individuals
-//!   through a [`Migrator`] (ring, random, fully connected, hypercube,
+//!   through a [`Migrate`] (ring, random, fully connected, hypercube,
 //!   random-graph, star topologies; [`MetaMigration`] to mix) every few
 //!   generations.
 //! - [`AdaptiveRates`]: diversity-driven crossover/mutation probabilities.
@@ -145,7 +145,7 @@ pub use crate::converge::{AdaptiveRates, average_hamming_distance};
 pub use crate::encoding::{Bits, Floats, Permutation};
 pub use crate::engine::{
     Clockwise, Evolver, FitnessTarget, FullyConnected, Generation, Hypercube, IslandView, Islands,
-    MaxEvaluations, MaxGenerations, MetaMigration, Migrator, MultiObjectiveEvolver,
+    MaxEvaluations, MaxGenerations, MetaMigration, Migrate, MultiObjectiveEvolver,
     MultiObjectiveGeneration, MultiObjectiveIslands, MultiObjectiveRunResult,
     MultiObjectiveStopCondition, NoImprovement, RandomAssignment, RandomGraph, RunResult,
     SolutionFound, Star, SteadyStateEvolver, StopCondition, StopWhen,
@@ -154,11 +154,11 @@ pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
 pub use crate::minimize::minimize;
 pub use crate::operator::{
-    Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
+    Arithmetic, BitFlip, Blend, Boltzmann, Cross, Cycle, ExponentialRank, FitnessSurvival,
     Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
-    MultiPoint, Mutator, Neighborhood, OrderCross, ParetoFrontSelector, ParetoSurvival,
+    MultiPoint, Mutate, Neighborhood, OrderCross, ParetoFrontSelector, ParetoSurvival,
     ParetoTournament, PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw,
-    Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survival, Swap,
+    Roulette, Select, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survive, Swap,
     Tournament, Truncation, Uniform,
 };
 
@@ -172,7 +172,7 @@ pub mod prelude {
     pub use crate::encoding::{Bits, Floats, Permutation};
     pub use crate::engine::{
         Clockwise, Evolver, FitnessTarget, FullyConnected, Generation, Hypercube, IslandView,
-        Islands, MaxEvaluations, MaxGenerations, MetaMigration, Migrator, MultiObjectiveEvolver,
+        Islands, MaxEvaluations, MaxGenerations, MetaMigration, Migrate, MultiObjectiveEvolver,
         MultiObjectiveGeneration, MultiObjectiveIslands, MultiObjectiveRunResult,
         MultiObjectiveStopCondition, NoImprovement, RandomAssignment, RandomGraph, RunResult,
         SolutionFound, Star, SteadyStateEvolver, StopCondition, StopWhen,
@@ -181,11 +181,11 @@ pub mod prelude {
     pub use crate::individual::{Individual, Population};
     pub use crate::minimize::minimize;
     pub use crate::operator::{
-        Arithmetic, BitFlip, Blend, Boltzmann, Crossover, Cycle, ExponentialRank, FitnessSurvival,
+        Arithmetic, BitFlip, Blend, Boltzmann, Cross, Cycle, ExponentialRank, FitnessSurvival,
         Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelector,
-        MultiPoint, Mutator, Neighborhood, OrderCross, ParetoFrontSelector, ParetoSurvival,
+        MultiPoint, Mutate, Neighborhood, OrderCross, ParetoFrontSelector, ParetoSurvival,
         ParetoTournament, PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw,
-        Roulette, Selector, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survival,
+        Roulette, Select, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survive,
         Swap, Tournament, Truncation, Uniform,
     };
     pub use rand::rngs::StdRng;

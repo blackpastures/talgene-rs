@@ -9,7 +9,7 @@ use rand::Rng;
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operator::{Crossover, FitnessSurvival, Mutator, Selector, Survival, Tournament};
+use crate::operator::{Cross, FitnessSurvival, Mutate, Select, Survive, Tournament};
 
 use super::core::{EngineCore, engine_api};
 use super::generation::Generation;
@@ -36,7 +36,7 @@ use super::stop::{
 /// # Defaults
 ///
 /// - Selection: [`Tournament`] of size 2.
-/// - Survival: [`FitnessSurvival`] carrying one elite.
+/// - Survive: [`FitnessSurvival`] carrying one elite.
 /// - No crossover / no mutation until configured. Without a mutation
 ///   operator, no new genetic material ever enters the population:
 ///   offspring only clone or recombine existing genomes, so configure
@@ -415,7 +415,7 @@ mod tests {
             Individual::new(Bits::from_bools(&[true; 4]), 9.0),
         ]);
         // Mirrors the default selection a fresh scalar `Evolver` starts with.
-        let selector: Box<dyn Selector<Bits, StdRng>> = Box::new(Tournament::new(2));
+        let selector: Box<dyn Select<Bits, StdRng>> = Box::new(Tournament::new(2));
         let mut rng = StdRng::seed_from_u64(21);
         for _ in 0..20 {
             assert_eq!(*selector.select(&pop, &mut rng).objective(), 9.0);

@@ -2,7 +2,7 @@
 //! meta-operators.
 //!
 //! All operators are plain values implementing small traits
-//! ([`Selector`], [`Crossover`], [`Mutator`], [`Survival`]), so they are
+//! ([`Select`], [`Cross`], [`Mutate`], [`Survive`]), so they are
 //! interchangeable and freely composable. The [`Evolver`](crate::Evolver)
 //! accepts any combination; the meta-operators below bundle several
 //! operators of one kind behind a single random choice.
@@ -38,7 +38,7 @@
 //! instantiations, so the uniform baseline works in multi-objective
 //! runs as well.
 //!
-//! ## Crossover
+//! ## Cross
 //!
 //! The segment operators work on any [`Seq`](crate::genome::Seq) genome:
 //!
@@ -84,9 +84,9 @@
 //! - [`Redraw`]: replaces one random gene with a fresh random value (any
 //!   [`Repairable`](crate::Repairable) genome).
 //!
-//! ## Survival
+//! ## Survive
 //!
-//! Survival decides how the next generation is formed from the parents and
+//! Survive decides how the next generation is formed from the parents and
 //! the offspring:
 //!
 //! - [`FitnessSurvival`]: keep the `elite_count` fittest parents unchanged,
@@ -100,10 +100,10 @@
 //! operators of one kind and pick one at random per application, useful
 //! for mixing exploration and exploitation:
 //!
-//! [`MetaSelector`] follows the objective type of [`Selector`]: the
+//! [`MetaSelector`] follows the objective type of [`Select`]: the
 //! default bundle is scalar, and `MetaSelector::<_, _, Vec<f64>>` holds
 //! the dominance selectors and objective-agnostic ones like [`Random`].
-//! Bundles are homogeneous by type. Crossover and mutation never see
+//! Bundles are homogeneous by type. Cross and mutation never see
 //! objectives, so their meta-operators take no objective type.
 //!
 //! ```
@@ -117,7 +117,7 @@
 //!
 //! // Pick between two crossovers uniformly at random, per call.
 //! let cx = MetaCrossover::new(vec![
-//!     Box::new(SinglePoint) as Box<dyn Crossover<Bits, StdRng> + Send + Sync>,
+//!     Box::new(SinglePoint) as Box<dyn Cross<Bits, StdRng> + Send + Sync>,
 //!     Box::new(Uniform),
 //! ]);
 //! let (c1, c2) = cx.cross(&a, &b, &mut rng);
@@ -138,7 +138,7 @@
 //! capability: it stores no bounds, so any default draw range would be
 //! arbitrary; implement [`Repairable`](crate::genome::Repairable) for a
 //! float genome that knows its own domain instead. For a custom
-//! mutation, implement [`Mutator`] for your genome and pass it to
+//! mutation, implement [`Mutate`] for your genome and pass it to
 //! [`Evolver::mutate`](crate::Evolver::mutate) or bundle it with the
 //! built-ins via [`MetaMutation`].
 //!
@@ -169,13 +169,13 @@ mod selection;
 mod survival;
 
 pub use crossover::{
-    Arithmetic, Blend, Crossover, Cycle, HalfUniform, MultiPoint, OrderCross, PartialMatched,
+    Arithmetic, Blend, Cross, Cycle, HalfUniform, MultiPoint, OrderCross, PartialMatched,
     PositionBased, PrefixOrder, SimulatedBinary, SinglePoint, Uniform,
 };
 pub use meta::{MetaCrossover, MetaMutation, MetaSelector};
-pub use mutation::{BitFlip, Gaussian, Inversion, Mutator, Polynomial, Redraw, Shuffle, Swap};
+pub use mutation::{BitFlip, Gaussian, Inversion, Mutate, Polynomial, Redraw, Shuffle, Swap};
 pub use selection::{
     Boltzmann, ExponentialRank, LinearRank, Neighborhood, ParetoFrontSelector, ParetoTournament,
-    Random, Roulette, Selector, StochasticUniversal, Tournament, Truncation,
+    Random, Roulette, Select, StochasticUniversal, Tournament, Truncation,
 };
-pub use survival::{FitnessSurvival, ParetoSurvival, Survival};
+pub use survival::{FitnessSurvival, ParetoSurvival, Survive};

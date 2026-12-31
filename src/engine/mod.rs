@@ -54,7 +54,7 @@
 //! so a budget or a `solution_when` predicate works on either engine
 //! unchanged. The island models split the same way: [`Islands`] merges
 //! scalar generations, [`MultiObjectiveIslands`] merges vector ones,
-//! both underneath the shared [`Migrator`] trait (its objective parameter
+//! both underneath the shared [`Migrate`] trait (its objective parameter
 //! defaults to the scalar case).
 
 mod core;
@@ -72,7 +72,7 @@ pub use evolver::Evolver;
 pub use generation::{Generation, MultiObjectiveGeneration};
 pub use islands::Islands;
 pub use migration::{
-    Clockwise, FullyConnected, Hypercube, IslandView, MetaMigration, Migrator, RandomAssignment,
+    Clockwise, FullyConnected, Hypercube, IslandView, MetaMigration, Migrate, RandomAssignment,
     RandomGraph, Star,
 };
 pub use multi_objective::MultiObjectiveEvolver;

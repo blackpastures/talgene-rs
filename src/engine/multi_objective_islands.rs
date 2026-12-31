@@ -1,7 +1,7 @@
 //! The multi-objective island model: several
 //! [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver)s
 //! ("islands") evolving independent populations in lockstep, optionally
-//! exchanging front individuals through a [`Migrator`] every
+//! exchanging front individuals through a [`Migrate`] every
 //! [`migration_period`](Self::migration_period) generations.
 //!
 //! Independent islands explore different regions of the search space;
@@ -89,12 +89,12 @@ use crate::individual::{Individual, Population};
 use crate::pareto::pareto_front_of;
 
 use super::islands::DEFAULT_MIGRATION_PERIOD;
-use super::migration::{IslandView, Migrator};
+use super::migration::{IslandView, Migrate};
 
 /// The multi-objective island model: `num_islands` independent
 /// [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver)s of
 /// `size` individuals each, bred in lockstep and optionally connected
-/// by a [`Migrator`].
+/// by a [`Migrate`].
 ///
 /// The multi-objective counterpart of [`Islands`](crate::engine::Islands):
 /// iterations yield merged [`MultiObjectiveGeneration`]s carrying the front of
@@ -116,7 +116,7 @@ use super::migration::{IslandView, Migrator};
 /// generations across all islands.
 pub struct MultiObjectiveIslands<G: Genome, F, R: Rng + SeedableRng> {
     evolvers: Vec<MultiObjectiveEvolver<G, F, R>>,
-    migrator: Option<Box<dyn Migrator<G, R, Vec<f64>> + Send + Sync>>,
+    migrator: Option<Box<dyn Migrate<G, R, Vec<f64>> + Send + Sync>>,
     migration_period: usize,
     /// Master RNG, kept for migration draws (the islands have their own).
     rng: R,
@@ -216,7 +216,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> MultiObjectiveIslands<G, F, R> {
     #[must_use]
     pub fn migration<M>(mut self, migrator: M) -> Self
     where
-        M: Migrator<G, R, Vec<f64>> + Send + Sync + 'static,
+        M: Migrate<G, R, Vec<f64>> + Send + Sync + 'static,
     {
         self.migrator = Some(Box::new(migrator));
         self

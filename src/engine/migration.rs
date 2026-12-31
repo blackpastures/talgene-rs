@@ -1,11 +1,11 @@
-//! Migration machinery for the island model: the [`Migrator`] trait, the
+//! Migration machinery for the island model: the [`Migrate`] trait, the
 //! built-in topologies and [`MetaMigration`].
 //!
 //! # Design notes
 //!
 //! The trait carries the objective type as a defaulted parameter, the
-//! same shape as [`Survival`](crate::operator::Survival): old-style
-//! `impl Migrator<G, R> for X` blocks bind the scalar default and keep
+//! same shape as [`Survive`](crate::operator::Survive): old-style
+//! `impl Migrate<G, R> for X` blocks bind the scalar default and keep
 //! compiling, while policies that never read the objective can be
 //! written once for any `O`. The random-replacement topologies
 //! ([`Clockwise`], [`RandomAssignment`]) are objective-agnostic and
@@ -24,7 +24,7 @@ use crate::individual::{Individual, Population};
 
 /// A mutable view of one island during a migration round.
 ///
-/// Handed to [`Migrator::migrate`]; one view per island, in island
+/// Handed to [`Migrate::migrate`]; one view per island, in island
 /// order. The objective type `O` defaults to `f64` (the scalar case).
 pub struct IslandView<'a, G: Genome, O = f64> {
     population: &'a mut Population<G, O>,
@@ -64,7 +64,7 @@ impl<'a, G: Genome, O> IslandView<'a, G, O> {
 /// that never read the objective can implement the trait for any `O`;
 /// policies that rank the population (by fitness, or by a "worst"
 /// member) need a total order on `O` and stay scalar.
-pub trait Migrator<G: Genome, R: Rng, O = f64>: fmt::Debug + Send + Sync {
+pub trait Migrate<G: Genome, R: Rng, O = f64>: fmt::Debug + Send + Sync {
     /// Perform one migration round.
     fn migrate(
         &self,
@@ -108,7 +108,7 @@ impl Clockwise {
     }
 }
 
-impl<G: Genome, R: Rng, O: Clone> Migrator<G, R, O> for Clockwise {
+impl<G: Genome, R: Rng, O: Clone> Migrate<G, R, O> for Clockwise {
     fn migrate(
         &self,
         donors: &[Individual<G, O>],
@@ -163,7 +163,7 @@ impl RandomAssignment {
     }
 }
 
-impl<G: Genome, R: Rng, O: Clone> Migrator<G, R, O> for RandomAssignment {
+impl<G: Genome, R: Rng, O: Clone> Migrate<G, R, O> for RandomAssignment {
     fn migrate(
         &self,
         donors: &[Individual<G, O>],
@@ -219,7 +219,7 @@ impl FullyConnected {
     }
 }
 
-impl<G: Genome, R: Rng> Migrator<G, R, f64> for FullyConnected {
+impl<G: Genome, R: Rng> Migrate<G, R, f64> for FullyConnected {
     fn migrate(&self, donors: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
@@ -273,7 +273,7 @@ impl Hypercube {
     }
 }
 
-impl<G: Genome, R: Rng> Migrator<G, R, f64> for Hypercube {
+impl<G: Genome, R: Rng> Migrate<G, R, f64> for Hypercube {
     fn migrate(&self, donors: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
@@ -330,7 +330,7 @@ impl RandomGraph {
     }
 }
 
-impl<G: Genome, R: Rng> Migrator<G, R, f64> for RandomGraph {
+impl<G: Genome, R: Rng> Migrate<G, R, f64> for RandomGraph {
     fn migrate(&self, donors: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
@@ -384,7 +384,7 @@ impl Star {
     }
 }
 
-impl<G: Genome, R: Rng> Migrator<G, R, f64> for Star {
+impl<G: Genome, R: Rng> Migrate<G, R, f64> for Star {
     fn migrate(&self, donors: &[Individual<G>], islands: &mut [IslandView<'_, G>], rng: &mut R) {
         let n = islands.len();
         if n < 2 || rng.random::<f64>() >= self.probability {
@@ -402,18 +402,18 @@ impl<G: Genome, R: Rng> Migrator<G, R, f64> for Star {
     }
 }
 
-/// Meta migration: picks one of several [`Migrator`]s uniformly at random
+/// Meta migration: picks one of several [`Migrate`]s uniformly at random
 /// per migration round.
 ///
-/// The objective type `O` follows [`Migrator`]'s and defaults to `f64`
+/// The objective type `O` follows [`Migrate`]'s and defaults to `f64`
 /// (the scalar case). Bundles are homogeneous by type: a scalar
 /// migrator and a vector migrator are different trait objects and
 /// cannot mix.
 pub struct MetaMigration<G: Genome, R: Rng, O = f64> {
-    operators: Vec<Box<dyn Migrator<G, R, O> + Send + Sync>>,
+    operators: Vec<Box<dyn Migrate<G, R, O> + Send + Sync>>,
 }
 
-// Manual impl: the derive would add an `R: Debug` bound that the `Migrator`
+// Manual impl: the derive would add an `R: Debug` bound that the `Migrate`
 // supertrait then demands at every use site.
 impl<G: Genome, R: Rng, O> fmt::Debug for MetaMigration<G, R, O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -430,7 +430,7 @@ impl<G: Genome, R: Rng, O> MetaMigration<G, R, O> {
     ///
     /// Panics if `operators` is empty.
     #[must_use]
-    pub fn new(operators: Vec<Box<dyn Migrator<G, R, O> + Send + Sync>>) -> Self {
+    pub fn new(operators: Vec<Box<dyn Migrate<G, R, O> + Send + Sync>>) -> Self {
         assert!(
             !operators.is_empty(),
             "meta migration needs at least one operator"
@@ -452,7 +452,7 @@ impl<G: Genome, R: Rng, O> MetaMigration<G, R, O> {
     }
 }
 
-impl<G: Genome, R: Rng, O> Migrator<G, R, O> for MetaMigration<G, R, O> {
+impl<G: Genome, R: Rng, O> Migrate<G, R, O> for MetaMigration<G, R, O> {
     fn migrate(
         &self,
         donors: &[Individual<G, O>],

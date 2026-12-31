@@ -120,7 +120,7 @@ pub trait BitGenome: Genome {
 ///
 /// Genomes whose genes are valid in isolation (bits, say) only need
 /// [`random_gene`](Self::random_gene); genomes with structural invariants
-/// (permutations) also override [`repair_genes`](Self::repair_genes) so a
+/// (permutations) also override [`repair`](Self::repair) so a
 /// redraw can never leave an invalid genome behind.
 ///
 /// [`Floats`](crate::Floats) deliberately does not implement this trait:
@@ -183,5 +183,5 @@ pub trait Repairable: Seq {
         unused_variables,
         reason = "no-op default; the parameter is part of the contract"
     )]
-    fn repair_genes(genes: &mut Vec<Self::Gene>) {}
+    fn repair(genes: &mut Vec<Self::Gene>) {}
 }

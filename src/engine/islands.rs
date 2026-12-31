@@ -1,6 +1,6 @@
 //! The island model: several [`Evolver`](crate::engine::Evolver)s ("islands") evolving independent
 //! populations in lockstep, optionally exchanging their best individuals
-//! through a [`Migrator`] every [`migration_period`](Islands::migration_period)
+//! through a [`Migrate`] every [`migration_period`](Islands::migration_period)
 //! generations.
 //!
 //! Independent islands explore different regions of the search space;
@@ -33,7 +33,7 @@
 //! A migration round replaces one random member of each receiving island
 //! with a clone of a donor's best individual (clones carry their cached
 //! fitness, which stays valid because fitness is a pure function of the
-//! genome). Implement [`Migrator`] for your own policy, or use the
+//! genome). Implement [`Migrate`] for your own policy, or use the
 //! built-ins:
 //!
 //! - [`Clockwise`](crate::engine::Clockwise) (ring) and
@@ -79,7 +79,7 @@ use crate::engine::{
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
 
-use super::migration::{IslandView, Migrator};
+use super::migration::{IslandView, Migrate};
 
 /// Default number of generations between migration rounds. Shared with
 /// the multi-objective island model.
@@ -87,7 +87,7 @@ pub(crate) const DEFAULT_MIGRATION_PERIOD: usize = 10;
 
 /// The island model: `num_islands` independent [`Evolver`]s of `size`
 /// individuals each, bred in lockstep and optionally connected by a
-/// [`Migrator`].
+/// [`Migrate`].
 ///
 /// This is the scalar island model; for vector objectives use
 /// [`MultiObjectiveIslands`](crate::MultiObjectiveIslands), the
@@ -105,7 +105,7 @@ pub(crate) const DEFAULT_MIGRATION_PERIOD: usize = 10;
 /// counts synchronized generations across all islands.
 pub struct Islands<G: Genome, F, R: Rng + SeedableRng> {
     evolvers: Vec<Evolver<G, F, R>>,
-    migrator: Option<Box<dyn Migrator<G, R> + Send + Sync>>,
+    migrator: Option<Box<dyn Migrate<G, R> + Send + Sync>>,
     migration_period: usize,
     /// Master RNG, kept for migration draws (the islands have their own).
     rng: R,
@@ -229,7 +229,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
     #[must_use]
     pub fn migration<M>(mut self, migrator: M) -> Self
     where
-        M: Migrator<G, R> + Send + Sync + 'static,
+        M: Migrate<G, R> + Send + Sync + 'static,
     {
         self.migrator = Some(Box::new(migrator));
         self
