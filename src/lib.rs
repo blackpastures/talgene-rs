@@ -86,6 +86,25 @@
 //! [`MultiObjectiveRunResult`], [`MultiObjectiveStopCondition`]).
 //! Scalar search carries no prefix: it is the default track.
 //!
+//! Action traits carry the imperative verb of the method they call:
+//! [`Select::select`], [`Mutate::mutate`], [`Cross::cross`],
+//! [`Survive::survive`] and [`Migrate::migrate`]. The base marker
+//! ([`Genome`]) and the capability traits ([`Seq`], [`BitGenome`])
+//! keep noun names; the genome capability [`Repairable`] keeps its
+//! shipped name. Predicate traits ([`StopCondition`],
+//! [`MultiObjectiveStopCondition`]) keep noun names, and a predicate
+//! trait's query method takes question form (`should_stop`).
+//!
+//! Concrete operators carry the mechanism's domain term (`Tournament`,
+//! `BitFlip`, `Gaussian`, `Clockwise`); when the bare term alone is
+//! ambiguous, the role's action noun completes the name:
+//! [`MetaSelection`], [`MetaMutation`], [`MetaCrossover`],
+//! [`MetaMigration`], [`FitnessSurvival`], [`ParetoSurvival`],
+//! [`ParetoFrontSelection`]. Trait verbs pair with action nouns:
+//! [`Select`]/selection, [`Mutate`]/mutation, [`Survive`]/survival,
+//! [`Migrate`]/migration; [`Cross`]/crossover is the exception, the
+//! compound being the established term.
+//!
 //! ## Encodings
 //!
 //! Three ready-made genomes cover most problems: [`Bits`] (binary),

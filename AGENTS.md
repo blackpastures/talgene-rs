@@ -97,6 +97,19 @@ cargo run --example onemax        # CI example smoke test
   `MultiObjectiveStopCondition`); scalar types carry no prefix. Prose
   says "multi-objective" for the track and reserves "vector" for
   literal `Vec<f64>` type contrast.
+- Trait and operator naming: action traits carry the imperative verb
+  of their method (`Select::select`, `Mutate::mutate`, `Cross::cross`,
+  `Survive::survive`, `Migrate::migrate`); the base marker (`Genome`)
+  and the capability traits (`Seq`, `BitGenome`) keep noun names, the
+  genome capability `Repairable` keeps its shipped name; predicate
+  traits (`StopCondition`, `MultiObjectiveStopCondition`) keep noun
+  names, and a predicate trait's query method takes question form
+  (`should_stop`). Concrete operators carry the mechanism's domain
+  term (`Tournament`, `BitFlip`, `Gaussian`); when the bare term alone
+  is ambiguous, the role's action noun completes the name
+  (`MetaSelection`, `MetaMutation`, `MetaCrossover`, `MetaMigration`,
+  `FitnessSurvival`, `ParetoSurvival`, `ParetoFrontSelection`). See
+  the "Naming" section in `src/lib.rs`.
 
 ## Commits and releases
 
