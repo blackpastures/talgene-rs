@@ -636,7 +636,8 @@ mod tests {
     #[test]
     fn redraw_keeps_permutations_valid() {
         // Regression: the offspring must be repaired before rebuilding,
-        // or Permutation::from_genes would debug_assert on the duplicate.
+        // or the redraw's duplicate would remain and the lenient
+        // `from_genes` would silently build an invalid permutation.
         //
         // A redrawn value always collides with the gene it duplicates,
         // and repair relocates that gene to the only missing slot, so a

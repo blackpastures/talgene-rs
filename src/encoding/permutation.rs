@@ -15,8 +15,9 @@ use crate::genome::{Genome, Repairable, Seq};
 /// permutation-safe mutations keep offspring valid.
 ///
 /// Validity (a permutation of `0..n` with no duplicates) is enforced with
-/// [`debug_assert`]s at construction and in debug builds of tests;
-/// [`Self::is_valid`] can be checked explicitly in release builds.
+/// [`debug_assert`]s in [`Self::new`] in debug builds. [`Seq::from_genes`]
+/// rebuilds leniently; [`Repairable::repair`] restores the invariant, and
+/// [`Self::is_valid`] can be checked explicitly in any build.
 ///
 /// Note: with the `serde` feature, deserialization does not re-check
 /// validity; run [`Self::is_valid`] on data from an untrusted source.
@@ -89,10 +90,9 @@ impl Seq for Permutation {
     }
 
     fn from_genes(genes: Vec<Self::Gene>) -> Self {
-        debug_assert!(
-            is_permutation(&genes),
-            "genes must be a permutation of 0..n"
-        );
+        // Lenient reconstruction path (see `Seq::from_genes`): the
+        // sequence may be temporarily invalid; `repair` restores the
+        // invariant, and `new` stays strict.
         Self(genes)
     }
 }

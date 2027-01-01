@@ -68,9 +68,13 @@ pub trait Seq: Genome {
 
     /// Rebuild a genome from a gene sequence.
     ///
-    /// Operators guarantee the structural validity of the sequence they
-    /// produce (e.g. a permutation stays a permutation); implementations
-    /// may [`debug_assert`] this invariant.
+    /// This is the reconstruction path operators use, and it is
+    /// lenient: the sequence may be temporarily invalid, and the
+    /// implementation builds the genome without validating it.
+    /// Genomes with structural invariants restore them through
+    /// [`Repairable::repair`]; inherent constructors (e.g.
+    /// [`Permutation::new`](crate::Permutation::new)) keep their
+    /// validity checks.
     fn from_genes(genes: Vec<Self::Gene>) -> Self;
 }
 
