@@ -112,20 +112,21 @@ pub trait BitGenome: Genome {
     fn flip(&mut self, idx: usize);
 }
 
-/// Opt-in capability for genomes that can draw their own random genes and
-/// restore their invariants.
+/// Opt-in capability for genomes that can draw their own random genes
+/// and restore their invariants.
 ///
-/// Two things hang off this trait:
-///
-/// - the [`Redraw`](crate::operator::Redraw) mutator, which replaces
-///   one uniformly chosen gene with a freshly drawn random value;
-/// - engine-side repair of user genomes with structural invariants, via
-///   [`Seq::from_genes`]-aware sequencing.
+/// This is the capability behind the [`Redraw`](crate::operator::Redraw)
+/// mutator: [`random_gene`](Self::random_gene) says what a random gene
+/// is for this genome's domain, and [`repair`](Self::repair) restores
+/// the invariants the redraw may have broken. The engine's
+/// [`Evolver::repair`](crate::engine::Evolver::repair) builder hook is
+/// a separate mechanism for user-defined invariants; it does not
+/// consult this trait.
 ///
 /// Genomes whose genes are valid in isolation (bits, say) only need
-/// [`random_gene`](Self::random_gene); genomes with structural invariants
-/// (permutations) also override [`repair`](Self::repair) so a
-/// redraw can never leave an invalid genome behind.
+/// [`random_gene`](Self::random_gene); genomes with structural
+/// invariants (permutations) also override [`repair`](Self::repair) so
+/// a redraw can never leave an invalid genome behind.
 ///
 /// [`Floats`](crate::Floats) deliberately does not implement this trait:
 /// it stores no bounds, so any default draw range would be arbitrary.
@@ -177,15 +178,14 @@ pub trait Repairable: Seq {
     /// empty genome.
     fn random_gene<R: Rng + ?Sized>(&self, rng: &mut R) -> Self::Gene;
 
-    /// Restore a gene sequence's invariants in place.
+    /// Restore this genome's invariants, consuming it.
     ///
-    /// Called by the [`Redraw`](crate::operator::Redraw) mutator before
-    /// the genome is rebuilt, so the sequence must satisfy
-    /// [`Seq::from_genes`]'s contract when this returns. The default is a
-    /// no-op, correct for genomes whose genes are valid in isolation.
-    #[allow(
-        unused_variables,
-        reason = "no-op default; the parameter is part of the contract"
-    )]
-    fn repair(genes: &mut Vec<Self::Gene>) {}
+    /// Called by the [`Redraw`](crate::operator::Redraw) mutator after
+    /// the offspring is rebuilt, so the child is never left invalid.
+    /// The default is the identity, correct for genomes whose genes
+    /// are valid in isolation.
+    #[must_use]
+    fn repair(self) -> Self {
+        self
+    }
 }

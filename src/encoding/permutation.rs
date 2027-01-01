@@ -103,8 +103,10 @@ impl Repairable for Permutation {
         rng.random_range(0..self.len())
     }
 
-    fn repair(genes: &mut Vec<Self::Gene>) {
-        repair_to_permutation(genes);
+    fn repair(self) -> Self {
+        let mut genes = self.0;
+        repair_to_permutation(&mut genes);
+        Self(genes)
     }
 }
 
@@ -173,6 +175,17 @@ mod tests {
         assert!(p.is_valid()); // swap keeps it a permutation
         p.0[0] = 9;
         assert!(!p.is_valid());
+    }
+
+    #[test]
+    fn repair_restores_lenient_rebuild() {
+        // The lenient reconstruction path may build an invalid
+        // permutation; repair restores the invariant.
+        let p = Permutation::from_genes(vec![0, 1, 1]);
+        assert!(!p.is_valid());
+        let r = p.repair();
+        assert!(r.is_valid());
+        assert_eq!(r.genes(), &[0, 1, 2]);
     }
 
     #[test]

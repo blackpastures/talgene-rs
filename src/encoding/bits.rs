@@ -184,6 +184,13 @@ mod tests {
     }
 
     #[test]
+    fn repair_is_identity() {
+        // Bits have no structural invariants: repair is the identity.
+        let bits = Bits::from_bools(&[true, false, true]);
+        assert_eq!(bits.clone().repair(), bits);
+    }
+
+    #[test]
     fn set_get_flip() {
         let mut bits = Bits::new(2);
         assert!(!bits.get(1));
