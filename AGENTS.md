@@ -56,16 +56,16 @@ cargo run --example onemax        # CI example smoke test
   evaluated once per individual.
 - `src/operator/`: `selection.rs`, `crossover.rs`, `mutation.rs`,
   `survival.rs`; the Pareto operators live with the scalar ones
-  (`ParetoTournament`/`ParetoFrontSelector` in `selection.rs`,
+  (`ParetoTournament`/`ParetoFrontSelection` in `selection.rs`,
   `ParetoSurvival` in `survival.rs`); `meta.rs` holds the
-  meta-operators (`MetaSelector`/`MetaCrossover`/`MetaMutation`);
+  meta-operators (`MetaSelection`/`MetaCrossover`/`MetaMutation`);
   `real.rs` holds the shared bounded real-coded helpers; `mod.rs`
   is the facade.
 - `src/engine/`: the drivers and the run types: `core.rs` (the shared
   engine core and the `engine_api!` builder macro), `evolver.rs`
   (`Evolver`), `multi_objective.rs` (`MultiObjectiveEvolver`),
   `steady_state.rs` (`SteadyStateEvolver`), `islands.rs` (`Islands`),
-  `migration.rs` (`Migrator`, the topologies, `MetaMigration`),
+  `migration.rs` (`Migrate`, the topologies, `MetaMigration`),
   `generation.rs` (snapshots), `result.rs` (run outcomes), `stop.rs`
   (termination conditions); `mod.rs` is the facade.
 - `src/pareto.rs`: Pareto dominance and front utilities.
@@ -91,12 +91,25 @@ cargo run --example onemax        # CI example smoke test
   by reflection (`mirror_into_bounds`), not by clamping.
 - Multi-objective naming convention: "Pareto" marks mechanisms defined
   by the dominance relation or front (`pareto` module, `ParetoTournament`,
-  `ParetoSurvival`, `ParetoFrontSelector`); "MultiObjective" marks
+  `ParetoSurvival`, `ParetoFrontSelection`); "MultiObjective" marks
   track-level types (`MultiObjectiveEvolver`, `MultiObjectiveIslands`,
   `MultiObjectiveGeneration`, `MultiObjectiveRunResult`,
   `MultiObjectiveStopCondition`); scalar types carry no prefix. Prose
   says "multi-objective" for the track and reserves "vector" for
   literal `Vec<f64>` type contrast.
+- Trait and operator naming: action traits carry the imperative verb
+  of their method (`Select::select`, `Mutate::mutate`, `Cross::cross`,
+  `Survive::survive`, `Migrate::migrate`); the base marker (`Genome`)
+  and the capability traits (`Seq`, `BitGenome`) keep noun names, the
+  genome capability `Repairable` keeps its shipped name; predicate
+  traits (`StopCondition`, `MultiObjectiveStopCondition`) keep noun
+  names, and a predicate trait's query method takes question form
+  (`should_stop`). Concrete operators carry the mechanism's domain
+  term (`Tournament`, `BitFlip`, `Gaussian`); when the bare term alone
+  is ambiguous, the role's action noun completes the name
+  (`MetaSelection`, `MetaMutation`, `MetaCrossover`, `MetaMigration`,
+  `FitnessSurvival`, `ParetoSurvival`, `ParetoFrontSelection`). See
+  the "Naming" section in `src/lib.rs`.
 
 ## Commits and releases
 

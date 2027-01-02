@@ -130,7 +130,7 @@ where
     Some(differences as f64 / (pairs * len) as f64)
 }
 
-/// Crossover and mutation probabilities that adapt to population diversity.
+/// Cross and mutation probabilities that adapt to population diversity.
 ///
 /// The rule trades the two rates against each other as diversity moves:
 ///

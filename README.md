@@ -165,20 +165,20 @@ reuse that value rather than re-evaluating it.
 
 Four small traits cover everything that changes a population:
 
-- `Selector` picks parents: by tournament (`Tournament`, the default),
+- `Select` picks parents: by tournament (`Tournament`, the default),
   uniformly at random (`Random`), proportionally to fitness (`Roulette`,
   `Boltzmann`), by fitness rank (`LinearRank`, `ExponentialRank`,
   `StochasticUniversal`), or by proximity in gene space (`Neighborhood`).
-- `Crossover` recombines two parents into two offspring: segment swaps
+- `Cross` recombines two parents into two offspring: segment swaps
   (`SinglePoint`, `MultiPoint`, `Uniform`, `HalfUniform`), order-preserving
   mixes for permutations (`OrderCross`, `PartialMatched`, `Cycle`,
   `PositionBased`, `PrefixOrder`), or real-coded blends (`Arithmetic`,
   `Blend`, `SimulatedBinary`).
-- `Mutator` returns a mutated copy of a genome: bit flips (`BitFlip`),
+- `Mutate` returns a mutated copy of a genome: bit flips (`BitFlip`),
   position swaps, shuffles and inversions (`Swap`, `Shuffle`, `Inversion`),
   continuous noise (`Gaussian`, `Polynomial`), or random-gene redraws
   (`Redraw`).
-- `Survival` decides which individuals reach the next generation: elite
+- `Survive` decides which individuals reach the next generation: elite
   carry-over (`FitnessSurvival`, the default) or, for multi-objective
   runs, Pareto front preservation (`ParetoSurvival`).
 
@@ -186,7 +186,7 @@ Operators are interchangeable values: the evolver stores them as trait
 objects, and the [operator module
 docs](https://github.com/blackpastures/talgene-rs/blob/main/src/operator/mod.rs)
 carry the full catalogue with a note on each. To add your own, implement
-the trait. `MetaSelector`, `MetaCrossover` and `MetaMutation` bundle
+the trait. `MetaSelection`, `MetaCrossover` and `MetaMutation` bundle
 several operators of one kind and pick one at random per application.
 
 One encoding caveat worth knowing: segment-swapping crossovers are not
@@ -212,7 +212,7 @@ The defaults keep a bare builder search-ready: tournament selection of
 size 2 (a `ParetoTournament` of size 2 for multi-objective runs),
 survival that carries one elite each generation (`ParetoSurvival`
 preserving the front for multi-objective runs), and operator rates of
-`1.0`. Crossover and
+`1.0`. Cross and
 mutation are opt-in: without `.cross(..)`, offspring clone a single
 parent, and without `.mutate(..)`, no new genetic material ever enters
 the population, so configure at least a mutator for a run to search.
@@ -288,7 +288,7 @@ Two build-level knobs move the needle more than anything else:
   two is usually a one-word change.
 - Island model: [`Islands`](https://github.com/blackpastures/talgene-rs/blob/main/src/engine/islands.rs)
   evolves independent populations in lockstep and periodically exchanges
-  their best individuals through a `Migrator`: ring, star, fully
+  their best individuals through a `Migrate`: ring, star, fully
   connected, hypercube, random graph, random assignment, or your own.
   [`MultiObjectiveIslands`](https://github.com/blackpastures/talgene-rs/blob/main/src/engine/multi_objective_islands.rs)
   is the multi-objective counterpart: it moves a randomly chosen member

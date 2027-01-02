@@ -19,7 +19,7 @@ use super::generation::{Generation, MultiObjectiveGeneration};
 /// scalar-only.
 pub trait StopCondition<G: Genome>: Send + Sync {
     /// Whether evolution must stop after `generation`.
-    fn stop(&self, generation: &Generation<G>) -> bool;
+    fn should_stop(&self, generation: &Generation<G>) -> bool;
 }
 
 /// A termination condition checked after every multi-objective generation.
@@ -34,7 +34,7 @@ pub trait StopCondition<G: Genome>: Send + Sync {
 /// not.
 pub trait MultiObjectiveStopCondition<G: Genome>: Send + Sync {
     /// Whether evolution must stop after `generation`.
-    fn stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool;
+    fn should_stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool;
 }
 
 /// Stop after `max` generations (including the starting population).
@@ -63,13 +63,13 @@ impl MaxGenerations {
 }
 
 impl<G: Genome> StopCondition<G> for MaxGenerations {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+    fn should_stop(&self, generation: &Generation<G>) -> bool {
         generation.index() + 1 >= self.max
     }
 }
 
 impl<G: Genome> MultiObjectiveStopCondition<G> for MaxGenerations {
-    fn stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
+    fn should_stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
         generation.index() + 1 >= self.max
     }
 }
@@ -95,7 +95,7 @@ impl FitnessTarget {
 }
 
 impl<G: Genome> StopCondition<G> for FitnessTarget {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+    fn should_stop(&self, generation: &Generation<G>) -> bool {
         generation.best_fitness() >= self.target
     }
 }
@@ -128,7 +128,7 @@ impl NoImprovement {
 }
 
 impl<G: Genome> StopCondition<G> for NoImprovement {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+    fn should_stop(&self, generation: &Generation<G>) -> bool {
         generation.stagnation() >= self.limit
     }
 }
@@ -160,13 +160,13 @@ impl MaxEvaluations {
 }
 
 impl<G: Genome> StopCondition<G> for MaxEvaluations {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+    fn should_stop(&self, generation: &Generation<G>) -> bool {
         generation.evaluations() >= self.max
     }
 }
 
 impl<G: Genome> MultiObjectiveStopCondition<G> for MaxEvaluations {
-    fn stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
+    fn should_stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
         generation.evaluations() >= self.max
     }
 }
@@ -177,13 +177,13 @@ impl<G: Genome> MultiObjectiveStopCondition<G> for MaxEvaluations {
 pub struct SolutionFound;
 
 impl<G: Genome> StopCondition<G> for SolutionFound {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+    fn should_stop(&self, generation: &Generation<G>) -> bool {
         generation.has_solution()
     }
 }
 
 impl<G: Genome> MultiObjectiveStopCondition<G> for SolutionFound {
-    fn stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
+    fn should_stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
         generation.has_solution()
     }
 }
@@ -218,7 +218,7 @@ impl<G: Genome, F> StopCondition<G> for StopWhen<F>
 where
     F: Fn(&Generation<G>) -> bool + Send + Sync,
 {
-    fn stop(&self, generation: &Generation<G>) -> bool {
+    fn should_stop(&self, generation: &Generation<G>) -> bool {
         (self.pred)(generation)
     }
 }
@@ -227,7 +227,7 @@ impl<G: Genome, F> MultiObjectiveStopCondition<G> for StopWhen<F>
 where
     F: Fn(&MultiObjectiveGeneration<G>) -> bool + Send + Sync,
 {
-    fn stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
+    fn should_stop(&self, generation: &MultiObjectiveGeneration<G>) -> bool {
         (self.pred)(generation)
     }
 }

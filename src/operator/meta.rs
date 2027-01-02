@@ -1,4 +1,4 @@
-//! Meta-operators: bundles of [`Crossover`], [`Mutator`] and [`Selector`]
+//! Meta-operators: bundles of [`Cross`], [`Mutate`] and [`Select`]
 //! implementations that pick one bundled operator uniformly at random per
 //! application.
 
@@ -7,20 +7,20 @@ use rand::Rng;
 use crate::genome::{Genome, Seq};
 use crate::individual::{Individual, Population};
 
-use super::{Crossover, Mutator, Selector};
+use super::{Cross, Mutate, Select};
 
-/// A crossover that picks one of several [`Crossover`]s uniformly at
+/// A crossover that picks one of several [`Cross`]s uniformly at
 /// random per call.
 ///
 /// Useful when no single recombination suits the whole run, or as a
 /// substrate for adaptive operator selection (implement your own policy by
 /// wrapping this type).
 pub struct MetaCrossover<G: Genome, R: Rng> {
-    operators: Vec<Box<dyn Crossover<G, R> + Send + Sync>>,
+    operators: Vec<Box<dyn Cross<G, R> + Send + Sync>>,
 }
 
 // Manual impl: the derive would add an `R: Debug` bound that the
-// `Crossover` supertrait then demands at every use site.
+// `Cross` supertrait then demands at every use site.
 impl<G: Genome, R: Rng> std::fmt::Debug for MetaCrossover<G, R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MetaCrossover")
@@ -36,7 +36,7 @@ impl<G: Genome, R: Rng> MetaCrossover<G, R> {
     ///
     /// Panics if `operators` is empty.
     #[must_use]
-    pub fn new(operators: Vec<Box<dyn Crossover<G, R> + Send + Sync>>) -> Self {
+    pub fn new(operators: Vec<Box<dyn Cross<G, R> + Send + Sync>>) -> Self {
         assert!(
             !operators.is_empty(),
             "meta-crossover needs at least one operator"
@@ -58,21 +58,21 @@ impl<G: Genome, R: Rng> MetaCrossover<G, R> {
     }
 }
 
-impl<G: Seq, R: Rng> Crossover<G, R> for MetaCrossover<G, R> {
+impl<G: Seq, R: Rng> Cross<G, R> for MetaCrossover<G, R> {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
         let idx = rng.random_range(0..self.operators.len());
         self.operators[idx].cross(a, b, rng)
     }
 }
 
-/// A mutation that picks one of several [`Mutator`]s uniformly at random
+/// A mutation that picks one of several [`Mutate`]s uniformly at random
 /// per call.
 pub struct MetaMutation<G: Genome, R: Rng> {
-    operators: Vec<Box<dyn Mutator<G, R> + Send + Sync>>,
+    operators: Vec<Box<dyn Mutate<G, R> + Send + Sync>>,
 }
 
 // Manual impl: the derive would add an `R: Debug` bound that the
-// `Mutator` supertrait then demands at every use site.
+// `Mutate` supertrait then demands at every use site.
 impl<G: Genome, R: Rng> std::fmt::Debug for MetaMutation<G, R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MetaMutation")
@@ -88,7 +88,7 @@ impl<G: Genome, R: Rng> MetaMutation<G, R> {
     ///
     /// Panics if `operators` is empty.
     #[must_use]
-    pub fn new(operators: Vec<Box<dyn Mutator<G, R> + Send + Sync>>) -> Self {
+    pub fn new(operators: Vec<Box<dyn Mutate<G, R> + Send + Sync>>) -> Self {
         assert!(
             !operators.is_empty(),
             "meta-mutation needs at least one operator"
@@ -110,23 +110,23 @@ impl<G: Genome, R: Rng> MetaMutation<G, R> {
     }
 }
 
-impl<G: Seq, R: Rng> Mutator<G, R> for MetaMutation<G, R> {
+impl<G: Seq, R: Rng> Mutate<G, R> for MetaMutation<G, R> {
     fn mutate(&self, genome: &G, rng: &mut R) -> G {
         let idx = rng.random_range(0..self.operators.len());
         self.operators[idx].mutate(genome, rng)
     }
 }
 
-/// A selection that picks one of several [`Selector`]s uniformly at random
+/// A selection that picks one of several [`Select`]s uniformly at random
 /// per call.
 ///
 /// Mirrors [`MetaCrossover`] / [`MetaMutation`] for the selection stage.
 ///
-/// The objective type `O` follows [`Selector`]'s and defaults to `f64`
-/// (the scalar case); `MetaSelector::<_, _, Vec<f64>>` bundles operators
+/// The objective type `O` follows [`Select`]'s and defaults to `f64`
+/// (the scalar case); `MetaSelection::<_, _, Vec<f64>>` bundles operators
 /// whose objectives are [`Vec<f64>`]: the dominance selectors
 /// [`ParetoTournament`](crate::operator::ParetoTournament) and
-/// [`ParetoFrontSelector`](crate::operator::ParetoFrontSelector), plus objective-agnostic
+/// [`ParetoFrontSelection`](crate::operator::ParetoFrontSelection), plus objective-agnostic
 /// ones like [`Random`](crate::operator::Random). Bundles are homogeneous
 /// by type: a scalar selector and a dominance selector are different trait
 /// objects and cannot mix.
@@ -143,9 +143,9 @@ impl<G: Seq, R: Rng> Mutator<G, R> for MetaMutation<G, R> {
 /// ]);
 /// // Two conflicting objectives: both individuals are non-dominated,
 /// // so every draw returns one of them, whichever operator it picks.
-/// let sel = MetaSelector::<_, _, Vec<f64>>::new(vec![
-///     Box::new(ParetoTournament::new(2)) as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
-///     Box::new(ParetoFrontSelector),
+/// let sel = MetaSelection::<_, _, Vec<f64>>::new(vec![
+///     Box::new(ParetoTournament::new(2)) as Box<dyn Select<Bits, StdRng, Vec<f64>> + Send + Sync>,
+///     Box::new(ParetoFrontSelection),
 ///     Box::new(Random),
 /// ]);
 /// let picked = sel.select(&pop, &mut rng);
@@ -153,28 +153,28 @@ impl<G: Seq, R: Rng> Mutator<G, R> for MetaMutation<G, R> {
 ///     picked.objective() == &vec![1.0, 2.0] || picked.objective() == &vec![2.0, 1.0]
 /// );
 /// ```
-pub struct MetaSelector<G: Genome, R: Rng, O = f64> {
-    operators: Vec<Box<dyn Selector<G, R, O> + Send + Sync>>,
+pub struct MetaSelection<G: Genome, R: Rng, O = f64> {
+    operators: Vec<Box<dyn Select<G, R, O> + Send + Sync>>,
 }
 
 // Manual impl: the derive would add an `R: Debug` bound that the
-// `Selector` supertrait then demands at every use site.
-impl<G: Genome, R: Rng, O> std::fmt::Debug for MetaSelector<G, R, O> {
+// `Select` supertrait then demands at every use site.
+impl<G: Genome, R: Rng, O> std::fmt::Debug for MetaSelection<G, R, O> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MetaSelector")
+        f.debug_struct("MetaSelection")
             .field("operators", &self.operators)
             .finish()
     }
 }
 
-impl<G: Genome, R: Rng, O> MetaSelector<G, R, O> {
+impl<G: Genome, R: Rng, O> MetaSelection<G, R, O> {
     /// Create a meta-selector from a non-empty list of operators.
     ///
     /// # Panics
     ///
     /// Panics if `operators` is empty.
     #[must_use]
-    pub fn new(operators: Vec<Box<dyn Selector<G, R, O> + Send + Sync>>) -> Self {
+    pub fn new(operators: Vec<Box<dyn Select<G, R, O> + Send + Sync>>) -> Self {
         assert!(
             !operators.is_empty(),
             "meta-selection needs at least one operator"
@@ -196,7 +196,7 @@ impl<G: Genome, R: Rng, O> MetaSelector<G, R, O> {
     }
 }
 
-impl<G: Genome, R: Rng, O> Selector<G, R, O> for MetaSelector<G, R, O> {
+impl<G: Genome, R: Rng, O> Select<G, R, O> for MetaSelection<G, R, O> {
     fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O> {
         let idx = rng.random_range(0..self.operators.len());
         self.operators[idx].select(population, rng)
@@ -215,7 +215,7 @@ mod tests {
     use super::*;
     use crate::encoding::{Bits, Permutation};
     use crate::operator::{
-        BitFlip, MultiPoint, OrderCross, ParetoFrontSelector, ParetoTournament, PartialMatched,
+        BitFlip, MultiPoint, OrderCross, ParetoFrontSelection, ParetoTournament, PartialMatched,
         Random, SinglePoint, Swap, Tournament,
     };
 
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "at least one operator")]
     fn empty_meta_selector_panics() {
-        let _ = MetaSelector::<Bits, StdRng>::new(vec![]);
+        let _ = MetaSelection::<Bits, StdRng>::new(vec![]);
     }
 
     #[test]
@@ -244,8 +244,8 @@ mod tests {
             Individual::new(Bits::from_bools(&[true]), 1.0),
             Individual::new(Bits::from_bools(&[false]), 2.0),
         ]);
-        let sel = MetaSelector::<Bits, _>::new(vec![
-            Box::new(Tournament::new(2)) as Box<dyn Selector<Bits, StdRng> + Send + Sync>,
+        let sel = MetaSelection::<Bits, _>::new(vec![
+            Box::new(Tournament::new(2)) as Box<dyn Select<Bits, StdRng> + Send + Sync>,
             Box::new(Random),
         ]);
         assert_eq!(sel.len(), 2);
@@ -265,8 +265,8 @@ mod tests {
             Individual::new(Bits::from_bools(&[false]), 2.0),
         ]);
         let mk = || {
-            MetaSelector::<Bits, _>::new(vec![
-                Box::new(Tournament::new(2)) as Box<dyn Selector<Bits, StdRng> + Send + Sync>,
+            MetaSelection::<Bits, _>::new(vec![
+                Box::new(Tournament::new(2)) as Box<dyn Select<Bits, StdRng> + Send + Sync>,
                 Box::new(Random),
             ])
         };
@@ -293,10 +293,10 @@ mod tests {
             Individual::new(Bits::from_bools(&[true, true]), vec![0.0, 0.0]),
         ]);
         let mut rng = StdRng::seed_from_u64(6);
-        let sel = MetaSelector::<_, _, Vec<f64>>::new(vec![
+        let sel = MetaSelection::<_, _, Vec<f64>>::new(vec![
             Box::new(ParetoTournament::new(3))
-                as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
-            Box::new(ParetoFrontSelector),
+                as Box<dyn Select<Bits, StdRng, Vec<f64>> + Send + Sync>,
+            Box::new(ParetoFrontSelection),
         ]);
         assert_eq!(sel.len(), 2);
         assert!(!sel.is_empty());
@@ -324,11 +324,11 @@ mod tests {
             Individual::new(Bits::from_bools(&[true, true]), vec![0.0, 0.0]),
         ]);
         let mut rng = StdRng::seed_from_u64(8);
-        let sel = MetaSelector::<_, _, Vec<f64>>::new(vec![
-            Box::new(Random) as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
+        let sel = MetaSelection::<_, _, Vec<f64>>::new(vec![
+            Box::new(Random) as Box<dyn Select<Bits, StdRng, Vec<f64>> + Send + Sync>,
             Box::new(ParetoTournament::new(3))
-                as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
-            Box::new(ParetoFrontSelector),
+                as Box<dyn Select<Bits, StdRng, Vec<f64>> + Send + Sync>,
+            Box::new(ParetoFrontSelection),
         ]);
         let mut saw_dominated = false;
         for _ in 0..64 {
@@ -355,10 +355,10 @@ mod tests {
             Individual::new(Bits::from_bools(&[false]), vec![2.0, 1.0]),
         ]);
         let mk = || {
-            MetaSelector::<_, _, Vec<f64>>::new(vec![
+            MetaSelection::<_, _, Vec<f64>>::new(vec![
                 Box::new(ParetoTournament::new(2))
-                    as Box<dyn Selector<Bits, StdRng, Vec<f64>> + Send + Sync>,
-                Box::new(ParetoFrontSelector),
+                    as Box<dyn Select<Bits, StdRng, Vec<f64>> + Send + Sync>,
+                Box::new(ParetoFrontSelection),
             ])
         };
         let mut a = StdRng::seed_from_u64(7);
@@ -376,14 +376,14 @@ mod tests {
     #[test]
     #[should_panic(expected = "at least one operator")]
     fn meta_selector_multi_objective_empty_panics() {
-        let _ = MetaSelector::<Bits, StdRng, Vec<f64>>::new(vec![]);
+        let _ = MetaSelection::<Bits, StdRng, Vec<f64>>::new(vec![]);
     }
 
     #[test]
     fn meta_crossover_produces_valid_children() {
         let mut rng = StdRng::seed_from_u64(1);
         let cx = MetaCrossover::<Permutation, _>::new(vec![
-            Box::new(OrderCross) as Box<dyn Crossover<Permutation, StdRng> + Send + Sync>,
+            Box::new(OrderCross) as Box<dyn Cross<Permutation, StdRng> + Send + Sync>,
             Box::new(PartialMatched),
         ]);
         assert_eq!(cx.len(), 2);
@@ -400,7 +400,7 @@ mod tests {
     fn meta_mutation_produces_valid_genomes() {
         let mut rng = StdRng::seed_from_u64(2);
         let mu = MetaMutation::<Bits, _>::new(vec![
-            Box::new(BitFlip) as Box<dyn Mutator<Bits, StdRng> + Send + Sync>,
+            Box::new(BitFlip) as Box<dyn Mutate<Bits, StdRng> + Send + Sync>,
             Box::new(Swap),
         ]);
         assert_eq!(mu.len(), 2);
@@ -417,7 +417,7 @@ mod tests {
         let mut b = StdRng::seed_from_u64(3);
         let mk = || {
             MetaCrossover::<Bits, _>::new(vec![
-                Box::new(SinglePoint) as Box<dyn Crossover<Bits, StdRng> + Send + Sync>,
+                Box::new(SinglePoint) as Box<dyn Cross<Bits, StdRng> + Send + Sync>,
                 Box::new(MultiPoint::new(2)),
             ])
         };

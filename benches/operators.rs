@@ -17,10 +17,10 @@ use talgene::prelude::*;
 /// relative to the operator itself.
 const OPS: usize = 256;
 
-type SelectorCase = (&'static str, Box<dyn Selector<Bits, StdRng>>);
-type BitsCrossoverCase = (&'static str, Box<dyn Crossover<Bits, StdRng>>);
-type PermutationCrossoverCase = (&'static str, Box<dyn Crossover<Permutation, StdRng>>);
-type BitsMutatorCase = (&'static str, Box<dyn Mutator<Bits, StdRng>>);
+type SelectorCase = (&'static str, Box<dyn Select<Bits, StdRng>>);
+type BitsCrossoverCase = (&'static str, Box<dyn Cross<Bits, StdRng>>);
+type PermutationCrossoverCase = (&'static str, Box<dyn Cross<Permutation, StdRng>>);
+type BitsMutatorCase = (&'static str, Box<dyn Mutate<Bits, StdRng>>);
 
 fn bits_population(size: usize, len: usize) -> Population<Bits> {
     let mut rng = StdRng::seed_from_u64(1);
@@ -256,7 +256,7 @@ fn bench_pareto(c: &mut Criterion) {
             let mut rng = StdRng::seed_from_u64(11);
             let mut sum = 0.0f64;
             for _ in 0..OPS {
-                let chosen = ParetoFrontSelector.select(black_box(&population), &mut rng);
+                let chosen = ParetoFrontSelection.select(black_box(&population), &mut rng);
                 sum += chosen.objective()[0];
             }
             black_box(sum)

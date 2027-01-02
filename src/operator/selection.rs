@@ -1,6 +1,6 @@
 //! Selection operators: choose parents from a population.
 //!
-//! Every selector implements [`Selector`], so they are interchangeable:
+//! Every selector implements [`Select`], so they are interchangeable:
 //!
 //! ```
 //! use talgene::prelude::*;
@@ -23,7 +23,7 @@
 //! - [`Truncation`]: uniform pick among the `k` fittest individuals.
 //! - [`LinearRank`]: selection probability linear in fitness rank.
 //! - [`StochasticUniversal`]: one pointer of the classic `n`-point wheel;
-//!   call [`Selector::select`] `n` times per generation for the full
+//!   call [`Select::select`] `n` times per generation for the full
 //!   zero-variance behaviour.
 //! - [`Boltzmann`]: temperature-controlled selection; lower temperature
 //!   concentrates on the fittest.
@@ -37,7 +37,7 @@
 //!
 //! - [`ParetoTournament`]: `size` random contenders, a random one of
 //!   those on the contestants' Pareto front.
-//! - [`ParetoFrontSelector`]: uniform pick among the population's Pareto front.
+//! - [`ParetoFrontSelection`]: uniform pick among the population's Pareto front.
 
 use rand::Rng;
 
@@ -50,12 +50,12 @@ use crate::sampling::sample_indices;
 ///
 /// The RNG type `R` is a trait parameter (not a generic method), which
 /// keeps the trait object-safe: the evolver stores selectors as
-/// `Box<dyn Selector<G, R> + Send + Sync>`.
+/// `Box<dyn Select<G, R> + Send + Sync>`.
 ///
 /// The objective type `O` defaults to `f64` (the scalar case). The
-/// multi-objective built-ins [`ParetoTournament`] and [`ParetoFrontSelector`]
-/// implement `Selector<G, R, Vec<f64>>`.
-pub trait Selector<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
+/// multi-objective built-ins [`ParetoTournament`] and [`ParetoFrontSelection`]
+/// implement `Select<G, R, Vec<f64>>`.
+pub trait Select<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
     /// Select one individual from `population`.
     fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O>;
 }
@@ -63,19 +63,19 @@ pub trait Selector<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
 /// Uniform random selection.
 ///
 /// The draw ignores objectives, so `Random` implements both the scalar
-/// and the vector instantiation of [`Selector`]: it serves as the
+/// and the vector instantiation of [`Select`]: it serves as the
 /// uniform baseline in scalar and multi-objective runs alike.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Random;
 
-impl<G: Genome, R: Rng> Selector<G, R> for Random {
+impl<G: Genome, R: Rng> Select<G, R> for Random {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let idx = rng.random_range(0..population.len());
         &population.individuals()[idx]
     }
 }
 
-impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for Random {
+impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for Random {
     fn select<'a>(
         &self,
         population: &'a Population<G, Vec<f64>>,
@@ -117,7 +117,7 @@ impl Tournament {
     }
 }
 
-impl<G: Genome, R: Rng> Selector<G, R> for Tournament {
+impl<G: Genome, R: Rng> Select<G, R> for Tournament {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let individuals = population.individuals();
         let len = individuals.len();
@@ -146,7 +146,7 @@ impl<G: Genome, R: Rng> Selector<G, R> for Tournament {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Roulette;
 
-impl<G: Genome, R: Rng> Selector<G, R> for Roulette {
+impl<G: Genome, R: Rng> Select<G, R> for Roulette {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let individuals = population.individuals();
         let len = individuals.len();
@@ -197,7 +197,7 @@ impl Truncation {
     }
 }
 
-impl<G: Genome, R: Rng> Selector<G, R> for Truncation {
+impl<G: Genome, R: Rng> Select<G, R> for Truncation {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let k = self.k.min(population.len());
         if k == population.len() {
@@ -270,7 +270,7 @@ impl LinearRank {
     }
 }
 
-impl<G: Genome, R: Rng> Selector<G, R> for LinearRank {
+impl<G: Genome, R: Rng> Select<G, R> for LinearRank {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let sorted = population.sorted_fittest_first();
         let n = sorted.len();
@@ -286,12 +286,12 @@ impl<G: Genome, R: Rng> Selector<G, R> for LinearRank {
 ///
 /// The wheel is built over fitness sorted ascending (shifted positive);
 /// pointer `i` sits at `(i + U) * spacing` where `spacing = total / n`.
-/// Calling [`Selector::select`] `n` times per generation reproduces the
+/// Calling [`Select::select`] `n` times per generation reproduces the
 /// full zero-variance SUS behaviour (exactly one pick per wheel sector).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StochasticUniversal;
 
-impl<G: Genome, R: Rng> Selector<G, R> for StochasticUniversal {
+impl<G: Genome, R: Rng> Select<G, R> for StochasticUniversal {
     #[allow(clippy::cast_precision_loss)] // population sizes are far below 2^53
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let individuals = population.individuals();
@@ -339,7 +339,7 @@ impl<G: Genome, R: Rng> Selector<G, R> for StochasticUniversal {
 /// Selection weight of an individual with fitness `f` is `exp((f - f_max) /
 /// temperature)`. Lower temperature ⇒ more exploitation of the fittest;
 /// very high temperature ⇒ approach uniform. The temperature is fixed per
-/// selector instance; for annealing, implement a stateful [`Selector`].
+/// selector instance; for annealing, implement a stateful [`Select`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Boltzmann {
     temperature: f64,
@@ -367,7 +367,7 @@ impl Boltzmann {
     }
 }
 
-impl<G: Genome, R: Rng> Selector<G, R> for Boltzmann {
+impl<G: Genome, R: Rng> Select<G, R> for Boltzmann {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let sorted = population.sorted_fittest_first();
         let f_max = *sorted[0].objective();
@@ -416,7 +416,7 @@ impl ExponentialRank {
     }
 }
 
-impl<G: Genome, R: Rng> Selector<G, R> for ExponentialRank {
+impl<G: Genome, R: Rng> Select<G, R> for ExponentialRank {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let sorted = population.sorted_fittest_first();
         let n = sorted.len();
@@ -449,7 +449,7 @@ impl<G: Genome, R: Rng> Selector<G, R> for ExponentialRank {
 /// Neighborhood selection: the fittest individual among the geometric
 /// nearest neighbours of a random individual.
 ///
-/// Each [`Selector::select`] call picks a random seed individual, measures
+/// Each [`Select::select`] call picks a random seed individual, measures
 /// Euclidean distance in gene space with every gene dimension scaled by its
 /// maximum absolute value across the population (making heterogeneous gene
 /// scales comparable; all-zero dimensions scale by 1), takes the
@@ -489,7 +489,7 @@ impl Neighborhood {
     }
 }
 
-impl<G: Seq<Gene = f64>, R: Rng> Selector<G, R> for Neighborhood {
+impl<G: Seq<Gene = f64>, R: Rng> Select<G, R> for Neighborhood {
     fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
         let individuals = population.individuals();
         let len = individuals.len();
@@ -624,7 +624,7 @@ impl ParetoTournament {
     }
 }
 
-impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoTournament {
+impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for ParetoTournament {
     fn select<'a>(
         &self,
         population: &'a Population<G, Vec<f64>>,
@@ -655,9 +655,9 @@ impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoTournament {
 /// individual is non-dominated this is exactly uniform
 /// [`Random`](crate::operator::Random) selection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ParetoFrontSelector;
+pub struct ParetoFrontSelection;
 
-impl<G: Genome, R: Rng> Selector<G, R, Vec<f64>> for ParetoFrontSelector {
+impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for ParetoFrontSelection {
     fn select<'a>(
         &self,
         population: &'a Population<G, Vec<f64>>,
@@ -722,7 +722,7 @@ mod tests {
     #[test]
     fn all_selectors_pick_valid_individuals() {
         let pop = pop_with_fitness(&[1.0, 2.0, 3.0, 4.0]);
-        let selectors: Vec<Box<dyn Selector<Bits, StdRng> + Send + Sync>> = vec![
+        let selectors: Vec<Box<dyn Select<Bits, StdRng> + Send + Sync>> = vec![
             Box::new(Random),
             Box::new(Tournament::new(2)),
             Box::new(Roulette),
@@ -1022,7 +1022,7 @@ mod tests {
     fn front_selector_picks_a_front_member() {
         let pop = mixed_pop();
         let mut rng = StdRng::seed_from_u64(2);
-        let sel = ParetoFrontSelector;
+        let sel = ParetoFrontSelection;
         for _ in 0..64 {
             let picked = sel.select(&pop, &mut rng);
             assert!(is_front_member(picked.objective()));

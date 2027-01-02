@@ -103,7 +103,7 @@ impl Repairable for Permutation {
         rng.random_range(0..self.len())
     }
 
-    fn repair_genes(genes: &mut Vec<Self::Gene>) {
+    fn repair(genes: &mut Vec<Self::Gene>) {
         repair_to_permutation(genes);
     }
 }

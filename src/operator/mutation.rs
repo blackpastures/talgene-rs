@@ -1,6 +1,6 @@
 //! Mutation operators.
 //!
-//! Every mutation implements [`Mutator`] and returns a mutated copy of
+//! Every mutation implements [`Mutate`] and returns a mutated copy of
 //! the genome; the input is never touched, which keeps breeding safe for
 //! parallel evaluation.
 //!
@@ -27,8 +27,8 @@ use crate::genome::{BitGenome, Genome, Repairable, Seq};
 ///
 /// The RNG type `R` is a trait parameter (not a generic method), keeping
 /// the trait object-safe: the evolver stores mutators as
-/// `Box<dyn Mutator<G, R> + Send + Sync>`.
-pub trait Mutator<G: Genome, R: Rng>: std::fmt::Debug {
+/// `Box<dyn Mutate<G, R> + Send + Sync>`.
+pub trait Mutate<G: Genome, R: Rng>: std::fmt::Debug {
     /// Return a mutated copy of `genome`.
     fn mutate(&self, genome: &G, rng: &mut R) -> G;
 }
@@ -37,11 +37,11 @@ pub trait Mutator<G: Genome, R: Rng>: std::fmt::Debug {
 ///
 /// Pairs with [`Evolver::mutation_rate`](crate::engine::Evolver::mutation_rate),
 /// which controls how often the mutation is applied per offspring. For
-/// per-gene flip probabilities, implement [`Mutator`] directly.
+/// per-gene flip probabilities, implement [`Mutate`] directly.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BitFlip;
 
-impl<G: BitGenome, R: Rng> Mutator<G, R> for BitFlip {
+impl<G: BitGenome, R: Rng> Mutate<G, R> for BitFlip {
     fn mutate(&self, genome: &G, rng: &mut R) -> G {
         let mut clone = genome.clone();
         if !clone.is_empty() {
@@ -56,7 +56,7 @@ impl<G: BitGenome, R: Rng> Mutator<G, R> for BitFlip {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Swap;
 
-impl<G: Seq, R: Rng> Mutator<G, R> for Swap {
+impl<G: Seq, R: Rng> Mutate<G, R> for Swap {
     fn mutate(&self, genome: &G, rng: &mut R) -> G {
         let mut genes = genome.genes().to_vec();
         let n = genes.len();
@@ -105,7 +105,7 @@ impl Shuffle {
     }
 }
 
-impl<G: Seq, R: Rng> Mutator<G, R> for Shuffle {
+impl<G: Seq, R: Rng> Mutate<G, R> for Shuffle {
     // `fraction` is validated into [0, 1] by `new`, so the product lies in
     // [0, n] and every cast below is exact and non-negative.
     #[allow(
@@ -130,7 +130,7 @@ impl<G: Seq, R: Rng> Mutator<G, R> for Shuffle {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Inversion;
 
-impl<G: Seq, R: Rng> Mutator<G, R> for Inversion {
+impl<G: Seq, R: Rng> Mutate<G, R> for Inversion {
     fn mutate(&self, genome: &G, rng: &mut R) -> G {
         let mut genes = genome.genes().to_vec();
         let n = genes.len();
@@ -179,7 +179,7 @@ impl Gaussian {
     }
 }
 
-impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Gaussian {
+impl<G: Seq<Gene = f64>, R: Rng> Mutate<G, R> for Gaussian {
     fn mutate(&self, genome: &G, rng: &mut R) -> G {
         let genes: Vec<f64> = genome
             .genes()
@@ -254,7 +254,7 @@ impl Polynomial {
     }
 }
 
-impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Polynomial {
+impl<G: Seq<Gene = f64>, R: Rng> Mutate<G, R> for Polynomial {
     fn mutate(&self, genome: &G, rng: &mut R) -> G {
         let mut genes = genome.genes().to_vec();
         if genes.is_empty() {
@@ -289,7 +289,7 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Polynomial {
 /// "random gene" is and can restore its invariants: [`Bits`](crate::Bits)
 /// and [`Permutation`](crate::Permutation) implement it out of the box.
 /// For genomes with structural invariants,
-/// [`Repairable::repair_genes`] runs before the offspring is rebuilt, so
+/// [`Repairable::repair`] runs before the offspring is rebuilt, so
 /// the result is always valid. On a permutation the redrawn value
 /// necessarily duplicates an existing gene, so repair relocates that gene
 /// too: the child differs from the parent at most at the two affected
@@ -317,7 +317,7 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutator<G, R> for Polynomial {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Redraw;
 
-impl<G: Repairable, R: Rng> Mutator<G, R> for Redraw {
+impl<G: Repairable, R: Rng> Mutate<G, R> for Redraw {
     fn mutate(&self, genome: &G, rng: &mut R) -> G {
         let mut genes = genome.genes().to_vec();
         if !genes.is_empty() {
@@ -325,7 +325,7 @@ impl<G: Repairable, R: Rng> Mutator<G, R> for Redraw {
             genes[idx] = genome.random_gene(rng);
             // Repair before rebuilding: validating constructors
             // (e.g. Permutation) would otherwise reject the sequence.
-            G::repair_genes(&mut genes);
+            G::repair(&mut genes);
         }
         G::from_genes(genes)
     }
@@ -548,7 +548,7 @@ mod tests {
         // population (the evolver never repairs it), so the contract is
         // checked from generation 1 onward: every bred individual, and
         // therefore every evaluated genome, is finite and in bounds.
-        // Survival carries no elite, so generations 1 onward consist
+        // Survive carries no elite, so generations 1 onward consist
         // entirely of bred genomes: the default elite would otherwise
         // carry one untouched seed individual into every later
         // generation.

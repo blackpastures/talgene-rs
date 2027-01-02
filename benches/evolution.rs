@@ -44,7 +44,7 @@ fn bench_onemax(c: &mut Criterion, name: &str, bits: usize, population: usize, g
 /// compare selector costs inside a real run.
 fn bench_onemax_with_selector<S>(c: &mut Criterion, name: &str, selector: S)
 where
-    S: Selector<Bits, StdRng> + Copy + Send + Sync + 'static,
+    S: Select<Bits, StdRng> + Copy + Send + Sync + 'static,
 {
     let fitness = |g: &Bits| g.count_ones() as f64;
     c.bench_function(name, |b| {
@@ -124,7 +124,7 @@ fn bench_multiobjective(c: &mut Criterion) {
                 black_box(&objectives),
                 StdRng::seed_from_u64(7),
             )
-            .select(ParetoFrontSelector)
+            .select(ParetoFrontSelection)
             .cross(SinglePoint)
             .mutate(BitFlip)
             .max_generations(60)

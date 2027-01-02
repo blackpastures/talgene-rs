@@ -1,6 +1,6 @@
-//! Survival operators: decide how the next generation is formed.
+//! Survive operators: decide how the next generation is formed.
 //!
-//! Every survival implements [`Survival`], so the replacement policy is a
+//! Every survival implements [`Survive`], so the replacement policy is a
 //! plain value the engine can swap, like selection, crossover and mutation:
 //!
 //! ```
@@ -36,13 +36,13 @@
 //!
 //! # Design notes
 //!
-//! Survival is the only operator that sees a whole generation at once:
+//! Survive is the only operator that sees a whole generation at once:
 //! selection picks parents, crossover and mutation make children, and
 //! survival decides which individuals reach the next population. Like the
 //! other operators it is a stateless value; the engine asks
-//! [`Survival::offspring_quota`] how many children to breed and then calls
-//! [`Survival::survive`] to assemble the next population. Custom policies
-//! are just implementations of [`Survival`] for the objective type they
+//! [`Survive::offspring_quota`] how many children to breed and then calls
+//! [`Survive::survive`] to assemble the next population. Custom policies
+//! are just implementations of [`Survive`] for the objective type they
 //! target.
 
 use rand::Rng;
@@ -56,17 +56,17 @@ use crate::sampling::sample_indices;
 /// and this generation's offspring.
 ///
 /// The RNG type `R` is a trait parameter (not a generic method), which
-/// keeps the trait object-safe. Like [`Migrator`](crate::Migrator), the
+/// keeps the trait object-safe. Like [`Migrate`](crate::Migrate), the
 /// trait requires `Send + Sync`, so the engine stores survival as
-/// `Box<dyn Survival<G, R, O> + Send + Sync>` and it can back island and
+/// `Box<dyn Survive<G, R, O> + Send + Sync>` and it can back island and
 /// parallel engines.
 ///
 /// The objective type `O` defaults to `f64` (the scalar case). The scalar
-/// built-in [`FitnessSurvival`] implements `Survival<G, R, f64>`; the
+/// built-in [`FitnessSurvival`] implements `Survive<G, R, f64>`; the
 /// vector built-in
 /// [`ParetoSurvival`] implements
-/// `Survival<G, R, Vec<f64>>`.
-pub trait Survival<G: Genome, R: Rng, O = f64>: std::fmt::Debug + Send + Sync {
+/// `Survive<G, R, Vec<f64>>`.
+pub trait Survive<G: Genome, R: Rng, O = f64>: std::fmt::Debug + Send + Sync {
     /// Number of offspring slots to breed this generation. The remaining
     /// `size - offspring_quota(size)` individuals are carried over from the
     /// parents unchanged.
@@ -121,7 +121,7 @@ impl FitnessSurvival {
     }
 }
 
-impl<G: Genome, R: Rng> Survival<G, R, f64> for FitnessSurvival {
+impl<G: Genome, R: Rng> Survive<G, R, f64> for FitnessSurvival {
     fn offspring_quota(&self, size: usize) -> usize {
         size.saturating_sub(self.elite_count)
     }
@@ -151,7 +151,7 @@ impl<G: Genome, R: Rng> Survival<G, R, f64> for FitnessSurvival {
     }
 }
 
-/// Survival that keeps the Pareto front of parents and offspring.
+/// Survive that keeps the Pareto front of parents and offspring.
 ///
 /// With `front_elitism` enabled (the
 /// [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver)
@@ -214,7 +214,7 @@ impl ParetoSurvival {
     }
 }
 
-impl<G: Genome, R: Rng> Survival<G, R, Vec<f64>> for ParetoSurvival {
+impl<G: Genome, R: Rng> Survive<G, R, Vec<f64>> for ParetoSurvival {
     fn survive(
         &self,
         parents: &Population<G, Vec<f64>>,
@@ -310,11 +310,11 @@ mod tests {
 
     #[test]
     fn offspring_quota_reserves_elite_slots() {
-        // `offspring_quota` is a `Survival` trait method and its arguments do
+        // `offspring_quota` is a `Survive` trait method and its arguments do
         // not pin the genome/RNG types, so the call is fully qualified. The
         // quota only depends on the elite count and the population size.
         let quota = |elite: usize, size: usize| -> usize {
-            <FitnessSurvival as Survival<Bits, StdRng>>::offspring_quota(
+            <FitnessSurvival as Survive<Bits, StdRng>>::offspring_quota(
                 &FitnessSurvival::new(elite),
                 size,
             )

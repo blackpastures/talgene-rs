@@ -10,7 +10,7 @@ use rand::Rng;
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operator::{Crossover, Mutator, Selector, Survival};
+use crate::operator::{Cross, Mutate, Select, Survive};
 
 /// The engine mechanics shared by [`Evolver`] and
 /// [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver).
@@ -27,10 +27,10 @@ pub(crate) struct EngineCore<G: Genome, F, R: Rng, O> {
     pub(crate) population: Arc<Population<G, O>>,
     pub(crate) objective: F,
     pub(crate) rng: R,
-    pub(crate) selector: Box<dyn Selector<G, R, O> + Send + Sync>,
-    pub(crate) crossover: Option<Box<dyn Crossover<G, R> + Send + Sync>>,
-    pub(crate) mutation: Option<Box<dyn Mutator<G, R> + Send + Sync>>,
-    pub(crate) survival: Box<dyn Survival<G, R, O> + Send + Sync>,
+    pub(crate) selector: Box<dyn Select<G, R, O> + Send + Sync>,
+    pub(crate) crossover: Option<Box<dyn Cross<G, R> + Send + Sync>>,
+    pub(crate) mutation: Option<Box<dyn Mutate<G, R> + Send + Sync>>,
+    pub(crate) survival: Box<dyn Survive<G, R, O> + Send + Sync>,
     pub(crate) crossover_rate: f64,
     pub(crate) mutation_rate: f64,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
@@ -59,7 +59,7 @@ impl<G: Genome, F, R: Rng, O> EngineCore<G, F, R, O> {
 
     /// Breed the next generation's genomes (no objective evaluation yet):
     /// returns the freshly bred, not-yet-evaluated genomes. The survival
-    /// operator decides how many are bred via [`Survival::offspring_quota`],
+    /// operator decides how many are bred via [`Survive::offspring_quota`],
     /// reserving the carry-over slots; splitting breeding from evaluation
     /// lets the `rayon` feature evaluate the genomes in parallel.
     fn breed_genomes(&mut self) -> Vec<G> {
@@ -243,7 +243,7 @@ macro_rules! engine_api {
             #[must_use]
             pub fn select<S>(mut self, selector: S) -> Self
             where
-                S: Selector<G, R, $objective> + Send + Sync + 'static,
+                S: Select<G, R, $objective> + Send + Sync + 'static,
             {
                 self.core.selector = Box::new(selector);
                 self
@@ -254,7 +254,7 @@ macro_rules! engine_api {
             #[must_use]
             pub fn cross<C>(mut self, crossover: C) -> Self
             where
-                C: Crossover<G, R> + Send + Sync + 'static,
+                C: Cross<G, R> + Send + Sync + 'static,
             {
                 self.core.crossover = Some(Box::new(crossover));
                 self
@@ -265,7 +265,7 @@ macro_rules! engine_api {
             #[must_use]
             pub fn mutate<M>(mut self, mutation: M) -> Self
             where
-                M: Mutator<G, R> + Send + Sync + 'static,
+                M: Mutate<G, R> + Send + Sync + 'static,
             {
                 self.core.mutation = Some(Box::new(mutation));
                 self
@@ -280,7 +280,7 @@ macro_rules! engine_api {
             #[must_use]
             pub fn survive<S>(mut self, survival: S) -> Self
             where
-                S: Survival<G, R, $objective> + 'static,
+                S: Survive<G, R, $objective> + 'static,
             {
                 self.core.survival = Box::new(survival);
                 self
@@ -441,7 +441,7 @@ macro_rules! engine_api {
             /// Mutable access to the current population.
             ///
             /// Mostly used by the island model's migration
-            /// ([`crate::engine::Migrator`]) to inject immigrants;
+            /// ([`crate::engine::Migrate`]) to inject immigrants;
             /// mutations take effect in the next generation. The mutation
             /// clones the population first when a handed-out generation
             /// still shares it, so generations already yielded are never

@@ -11,7 +11,7 @@
 //! inherently different: instead of one scalar fitness there is Pareto
 //! dominance, implemented by the [`pareto`](crate::pareto) utilities and
 //! the Pareto operators ([`ParetoTournament`](crate::operator::ParetoTournament),
-//! [`ParetoFrontSelector`](crate::operator::ParetoFrontSelector) and
+//! [`ParetoFrontSelection`](crate::operator::ParetoFrontSelection) and
 //! [`ParetoSurvival`](crate::operator::ParetoSurvival)).
 //!
 //! # Quick start
@@ -56,7 +56,7 @@ use crate::engine::{
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operator::{Crossover, Mutator, ParetoSurvival, ParetoTournament, Selector, Survival};
+use crate::operator::{Cross, Mutate, ParetoSurvival, ParetoTournament, Select, Survive};
 use crate::pareto::pareto_front_of;
 
 /// Multi-objective evolution: a fluent builder and an iterator of
@@ -81,7 +81,7 @@ use crate::pareto::pareto_front_of;
 /// # Defaults
 ///
 /// - Selection: [`ParetoTournament`] of size 2.
-/// - Survival: [`ParetoSurvival`] preserving the Pareto front of parents
+/// - Survive: [`ParetoSurvival`] preserving the Pareto front of parents
 ///   and offspring (`front_elitism` on).
 /// - No crossover / no mutation until configured. Without a mutation
 ///   operator, no new genetic material ever enters the population:
@@ -219,7 +219,7 @@ where
     /// Mark the run finished as soon as any termination condition fires on
     /// `generation`.
     fn check_finished(&mut self, generation: &MultiObjectiveGeneration<G>) {
-        if self.conditions.iter().any(|c| c.stop(generation)) {
+        if self.conditions.iter().any(|c| c.should_stop(generation)) {
             self.core.finished = true;
         }
     }

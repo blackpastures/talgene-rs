@@ -1,6 +1,6 @@
-//! Crossover (recombination) operators.
+//! Cross (recombination) operators.
 //!
-//! Every crossover implements [`Crossover`] and works on any [`Seq`]
+//! Every crossover implements [`Cross`] and works on any [`Seq`]
 //! genome; the permutation-aware operators additionally require
 //! `Gene = usize` (the [`Permutation`](crate::encoding::Permutation)
 //! encoding).
@@ -48,8 +48,8 @@ use crate::sampling::sample_indices;
 ///
 /// The RNG type `R` is a trait parameter (not a generic method), keeping
 /// the trait object-safe: the evolver stores operators as
-/// `Box<dyn Crossover<G, R> + Send + Sync>`.
-pub trait Crossover<G: Genome, R: Rng>: std::fmt::Debug {
+/// `Box<dyn Cross<G, R> + Send + Sync>`.
+pub trait Cross<G: Genome, R: Rng>: std::fmt::Debug {
     /// Produce two offspring from parents `a` and `b`.
     ///
     /// Both parents must have compatible (equal-length) gene sequences.
@@ -74,7 +74,7 @@ pub trait Crossover<G: Genome, R: Rng>: std::fmt::Debug {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SinglePoint;
 
-impl<G: Seq, R: Rng> Crossover<G, R> for SinglePoint {
+impl<G: Seq, R: Rng> Cross<G, R> for SinglePoint {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
         let ga = a.genes();
         let gb = b.genes();
@@ -126,7 +126,7 @@ impl MultiPoint {
     }
 }
 
-impl<G: Seq, R: Rng> Crossover<G, R> for MultiPoint {
+impl<G: Seq, R: Rng> Cross<G, R> for MultiPoint {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
         let ga = a.genes();
         let gb = b.genes();
@@ -171,7 +171,7 @@ impl<G: Seq, R: Rng> Crossover<G, R> for MultiPoint {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Uniform;
 
-impl<G: Seq, R: Rng> Crossover<G, R> for Uniform {
+impl<G: Seq, R: Rng> Cross<G, R> for Uniform {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
         let ga = a.genes();
         let gb = b.genes();
@@ -215,7 +215,7 @@ impl<G: Seq, R: Rng> Crossover<G, R> for Uniform {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OrderCross;
 
-impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for OrderCross {
+impl<G: Seq<Gene = usize>, R: Rng> Cross<G, R> for OrderCross {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
         let ga = a.genes();
         let gb = b.genes();
@@ -244,7 +244,7 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for OrderCross {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PartialMatched;
 
-impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PartialMatched {
+impl<G: Seq<Gene = usize>, R: Rng> Cross<G, R> for PartialMatched {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
         let ga = a.genes();
         let gb = b.genes();
@@ -299,7 +299,7 @@ impl PositionBased {
     }
 }
 
-impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PositionBased {
+impl<G: Seq<Gene = usize>, R: Rng> Cross<G, R> for PositionBased {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
         let ga = a.genes();
         let gb = b.genes();
@@ -337,7 +337,7 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PositionBased {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cycle;
 
-impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for Cycle {
+impl<G: Seq<Gene = usize>, R: Rng> Cross<G, R> for Cycle {
     fn cross(&self, a: &G, b: &G, _rng: &mut R) -> (G, G) {
         let ga = a.genes();
         let gb = b.genes();
@@ -399,7 +399,7 @@ impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for Cycle {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HalfUniform;
 
-impl<G: Seq, R: Rng> Crossover<G, R> for HalfUniform
+impl<G: Seq, R: Rng> Cross<G, R> for HalfUniform
 where
     G::Gene: PartialEq,
 {
@@ -447,7 +447,7 @@ where
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PrefixOrder;
 
-impl<G: Seq<Gene = usize>, R: Rng> Crossover<G, R> for PrefixOrder {
+impl<G: Seq<Gene = usize>, R: Rng> Cross<G, R> for PrefixOrder {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
         let ga = a.genes();
         let gb = b.genes();
@@ -536,7 +536,7 @@ impl Arithmetic {
     }
 }
 
-impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for Arithmetic {
+impl<G: Seq<Gene = f64>, R: Rng> Cross<G, R> for Arithmetic {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
         let ga = a.genes();
         let gb = b.genes();
@@ -620,7 +620,7 @@ impl Blend {
     }
 }
 
-impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for Blend {
+impl<G: Seq<Gene = f64>, R: Rng> Cross<G, R> for Blend {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
         let ga = a.genes();
         let gb = b.genes();
@@ -697,7 +697,7 @@ impl SimulatedBinary {
     }
 }
 
-impl<G: Seq<Gene = f64>, R: Rng> Crossover<G, R> for SimulatedBinary {
+impl<G: Seq<Gene = f64>, R: Rng> Cross<G, R> for SimulatedBinary {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
         let ga = a.genes();
         let gb = b.genes();
@@ -1030,12 +1030,12 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(9);
         let p = Permutation::random(8, &mut rng);
         for cx in [
-            Box::new(OrderCross) as Box<dyn Crossover<Permutation, StdRng>>,
-            Box::new(PartialMatched) as Box<dyn Crossover<Permutation, StdRng>>,
-            Box::new(PositionBased::new(3)) as Box<dyn Crossover<Permutation, StdRng>>,
-            Box::new(Cycle) as Box<dyn Crossover<Permutation, StdRng>>,
-            Box::new(HalfUniform) as Box<dyn Crossover<Permutation, StdRng>>,
-            Box::new(PrefixOrder) as Box<dyn Crossover<Permutation, StdRng>>,
+            Box::new(OrderCross) as Box<dyn Cross<Permutation, StdRng>>,
+            Box::new(PartialMatched) as Box<dyn Cross<Permutation, StdRng>>,
+            Box::new(PositionBased::new(3)) as Box<dyn Cross<Permutation, StdRng>>,
+            Box::new(Cycle) as Box<dyn Cross<Permutation, StdRng>>,
+            Box::new(HalfUniform) as Box<dyn Cross<Permutation, StdRng>>,
+            Box::new(PrefixOrder) as Box<dyn Cross<Permutation, StdRng>>,
         ] {
             let (c1, c2) = cx.cross(&p, &p, &mut rng);
             assert_eq!(

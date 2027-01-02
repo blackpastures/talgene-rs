@@ -42,7 +42,7 @@ use crate::engine::{
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operator::{Crossover, Mutator, Selector, Tournament};
+use crate::operator::{Cross, Mutate, Select, Tournament};
 use crate::sampling::sample_indices;
 
 /// Which members of the population a steady-state step replaces with its
@@ -113,9 +113,9 @@ pub struct SteadyStateEvolver<G: Genome, F, R: Rng> {
     population: std::sync::Arc<Population<G>>,
     fitness: F,
     rng: R,
-    selector: Box<dyn Selector<G, R> + Send + Sync>,
-    crossover: Option<Box<dyn Crossover<G, R> + Send + Sync>>,
-    mutation: Option<Box<dyn Mutator<G, R> + Send + Sync>>,
+    selector: Box<dyn Select<G, R> + Send + Sync>,
+    crossover: Option<Box<dyn Cross<G, R> + Send + Sync>>,
+    mutation: Option<Box<dyn Mutate<G, R> + Send + Sync>>,
     crossover_rate: f64,
     mutation_rate: f64,
     replace_size: usize,
@@ -175,7 +175,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     #[must_use]
     pub fn select<S>(mut self, selector: S) -> Self
     where
-        S: Selector<G, R> + Send + Sync + 'static,
+        S: Select<G, R> + Send + Sync + 'static,
     {
         self.selector = Box::new(selector);
         self
@@ -186,7 +186,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     #[must_use]
     pub fn cross<C>(mut self, crossover: C) -> Self
     where
-        C: Crossover<G, R> + Send + Sync + 'static,
+        C: Cross<G, R> + Send + Sync + 'static,
     {
         self.crossover = Some(Box::new(crossover));
         self
@@ -197,7 +197,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     #[must_use]
     pub fn mutate<M>(mut self, mutation: M) -> Self
     where
-        M: Mutator<G, R> + Send + Sync + 'static,
+        M: Mutate<G, R> + Send + Sync + 'static,
     {
         self.mutation = Some(Box::new(mutation));
         self
@@ -500,7 +500,7 @@ where
                 .clone(),
         ];
 
-        // Crossover gate: without an operator (or when the draw fails),
+        // Cross gate: without an operator (or when the draw fails),
         // the family is a single mutated clone of the first parent.
         let crosses = self.crossover.is_some() && self.rng.random::<f64>() < self.crossover_rate;
         let mut children: Vec<G> = if crosses {
@@ -588,7 +588,7 @@ where
         );
         self.index += 1;
 
-        if self.conditions.iter().any(|c| c.stop(&generation)) {
+        if self.conditions.iter().any(|c| c.should_stop(&generation)) {
             self.finished = true;
         }
 
@@ -728,7 +728,7 @@ mod tests {
         calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     }
 
-    impl<G: Genome, R: Rng> Selector<G, R> for CountingSelector {
+    impl<G: Genome, R: Rng> Select<G, R> for CountingSelector {
         fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
             self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Random.select(population, rng)
@@ -770,7 +770,7 @@ mod tests {
         }
         assert_eq!(e.evaluations(), 5);
 
-        // Crossover on: exactly two children per step.
+        // Cross on: exactly two children per step.
         let mut e = toy(8).cross(SinglePoint).crossover_rate(1.0);
         for _ in 0..5 {
             e.step();
