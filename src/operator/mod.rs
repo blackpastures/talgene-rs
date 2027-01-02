@@ -102,6 +102,9 @@
 //!   then add the offspring (scalar objectives).
 //! - [`ParetoSurvival`]: preserve the
 //!   Pareto front of parents and offspring (vector objectives).
+//! - [`CrowdingSurvival`]: keep the pool's best members by front rank and
+//!   crowding distance, the NSGA-II environmental selection (vector
+//!   objectives).
 //!
 //! ## Closure adapters
 //!
@@ -210,4 +213,4 @@ pub use selection::{
     ParetoFrontSelection, ParetoTournament, Random, Roulette, Select, SelectFn,
     StochasticUniversal, Tournament, Truncation,
 };
-pub use survival::{FitnessSurvival, ParetoSurvival, Survive, SurviveFn};
+pub use survival::{CrowdingSurvival, FitnessSurvival, ParetoSurvival, Survive, SurviveFn};

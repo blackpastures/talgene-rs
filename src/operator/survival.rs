@@ -33,6 +33,8 @@
 //!   generation's offspring.
 //! - [`ParetoSurvival`]: vector replacement that preserves the Pareto
 //!   front of parents and offspring.
+//! - [`CrowdingSurvival`]: vector replacement that keeps the pool's best
+//!   members by front rank and crowding distance (NSGA-II).
 //!
 //! # Design notes
 //!
@@ -49,7 +51,7 @@ use rand::Rng;
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::pareto::pareto_front_of_pool;
+use crate::pareto::{crowding_distance_refs, front_ranks_refs, pareto_front_of_pool};
 use crate::sampling::sample_indices;
 
 /// Decides how the next generation is formed from the current population
@@ -63,17 +65,16 @@ use crate::sampling::sample_indices;
 ///
 /// The objective type `O` defaults to `f64` (the scalar case). The scalar
 /// built-in [`FitnessSurvival`] implements `Survive<G, R, f64>`; the
-/// vector built-in
-/// [`ParetoSurvival`] implements
+/// vector built-ins [`ParetoSurvival`] and [`CrowdingSurvival`] implement
 /// `Survive<G, R, Vec<f64>>`.
 pub trait Survive<G: Genome, R: Rng, O = f64>: std::fmt::Debug + Send + Sync {
     /// Number of offspring slots to breed this generation. The remaining
     /// `size - offspring_quota(size)` individuals are carried over from the
     /// parents unchanged.
     ///
-    /// The default breeds a full generation, which suits survival that pools
-    /// parents and offspring (as
-    /// [`ParetoSurvival`] does).
+    /// The default breeds a full generation, which suits survival that
+    /// pools parents and offspring (as [`ParetoSurvival`] and
+    /// [`CrowdingSurvival`] do).
     /// Override it to reserve carry-over slots, as [`FitnessSurvival`] does
     /// for elitism.
     fn offspring_quota(&self, size: usize) -> usize {
@@ -389,6 +390,145 @@ impl<G: Genome, R: Rng> Survive<G, R, Vec<f64>> for ParetoSurvival {
     }
 }
 
+/// Crowding order for the survival sort: descending distance with NaN
+/// last, so the pool-index tiebreak decides among equal distances and
+/// among NaN distances alike. `total_cmp` keeps the finite comparison
+/// total (-0.0/+0.0 included).
+fn crowding_order(a: f64, b: f64) -> std::cmp::Ordering {
+    match (a.is_nan(), b.is_nan()) {
+        (true, true) => std::cmp::Ordering::Equal,
+        (true, false) => std::cmp::Ordering::Greater,
+        (false, true) => std::cmp::Ordering::Less,
+        (false, false) => b.total_cmp(&a),
+    }
+}
+
+/// NSGA-II environmental selection: pool parents and offspring, keep the
+/// best `size` of the pool by front rank, and within a front prefer the
+/// larger crowding distance.
+///
+/// The next generation is drawn from the pool of parents and this
+/// generation's offspring, exactly as [`ParetoSurvival`] pools, but the
+/// ordering inside the pool is the NSGA-II one: front rank ascending
+/// (rank 0 is the Pareto front), then crowding distance descending, so
+/// a front that overflows the population keeps its most spread-out
+/// members and drops its most crowded ones. Crowding is computed within
+/// each front, never across fronts: the spacing between points of
+/// different fronts carries no meaning.
+///
+/// The whole policy draws no randomness: the survivors leave in pool
+/// order (parents then offspring), so seeded runs are deterministic and
+/// the engine RNG is untouched. Ranking is by dominance over the pooled
+/// objectives, never a scalar order. Vectors carrying NaN dominate
+/// nothing and land on front 0, but their crowding distance is NaN,
+/// which sorts last: they drop out first when a front overflows.
+///
+/// ```
+/// use talgene::prelude::*;
+/// use rand::rngs::StdRng;
+/// use rand::SeedableRng;
+///
+/// let mut rng = StdRng::seed_from_u64(3);
+/// // Parents: a two-point trade-off front.
+/// let parents = Population::new(vec![
+///     Individual::new(Bits::from_bools(&[true, false]), vec![3.0, 1.0]),
+///     Individual::new(Bits::from_bools(&[false, true]), vec![1.0, 3.0]),
+/// ]);
+/// // An offspring joins the front but sits exactly in the middle of
+/// // the trade-off: the most crowded member of the pool.
+/// let offspring = vec![
+///     Individual::new(Bits::new(0), vec![2.0, 2.0]),
+/// ];
+/// // Size 2 keeps the two extremes of the front and drops the middle.
+/// let next = CrowdingSurvival.survive(&parents, offspring, 2, &mut rng);
+/// let objectives: Vec<Vec<f64>> = next.iter().map(|i| i.objective().clone()).collect();
+/// assert_eq!(objectives, vec![vec![3.0, 1.0], vec![1.0, 3.0]]);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CrowdingSurvival;
+
+impl<G: Genome, R: Rng> Survive<G, R, Vec<f64>> for CrowdingSurvival {
+    fn survive(
+        &self,
+        parents: &Population<G, Vec<f64>>,
+        offspring: Vec<Individual<G, Vec<f64>>>,
+        size: usize,
+        _rng: &mut R,
+    ) -> Population<G, Vec<f64>> {
+        // Pool parents and offspring by reference for the rank and
+        // crowding passes: the index space is `parents` then
+        // `offspring`. Each survivor is copied at most once (cloned out
+        // of the parents or moved out of the offspring store), so the
+        // pool is never materialized in full.
+        let n_parents = parents.len();
+        let objectives: Vec<&[f64]> = parents
+            .iter()
+            .chain(offspring.iter())
+            .map(|individual| individual.objective().as_slice())
+            .collect();
+        let ranks = front_ranks_refs(&objectives);
+
+        // Crowding within each front: the spacing between points of
+        // different fronts is meaningless, so every rank group gets its
+        // own computation. Groups form in ascending rank and member
+        // order, so the whole pass is deterministic.
+        let pool_len = objectives.len();
+        let max_rank = ranks.iter().copied().max().unwrap_or(0);
+        let mut groups: Vec<Vec<usize>> = vec![Vec::new(); max_rank + 1];
+        for (i, &rank) in ranks.iter().enumerate() {
+            groups[rank].push(i);
+        }
+        let mut crowding = vec![0.0; pool_len];
+        for group in &groups {
+            if group.len() < 2 {
+                // A lone group member has no neighbours to space it
+                // from, and its value never orders anything.
+                continue;
+            }
+            let group_objectives: Vec<&[f64]> = group.iter().map(|&i| objectives[i]).collect();
+            let distances = crowding_distance_refs(&group_objectives);
+            for (&i, &distance) in group.iter().zip(&distances) {
+                crowding[i] = distance;
+            }
+        }
+
+        // NSGA-II environmental selection: rank ascending, then
+        // crowding descending (NaN last), then pool index. The
+        // comparator is total, so the survivor set is deterministic.
+        let mut order: Vec<usize> = (0..pool_len).collect();
+        order.sort_by(|&a, &b| {
+            ranks[a]
+                .cmp(&ranks[b])
+                .then_with(|| crowding_order(crowding[a], crowding[b]))
+                .then(a.cmp(&b))
+        });
+
+        // The engine breeds a full generation (`offspring_quota`
+        // defaults to `size`), so the pool always covers the
+        // population; the survivors leave in pool order, as
+        // ParetoSurvival's do.
+        let mut chosen: Vec<usize> = order.into_iter().take(size).collect();
+        chosen.sort_unstable();
+        let mut store: Vec<Option<Individual<G, Vec<f64>>>> =
+            offspring.into_iter().map(Some).collect();
+        let mut next: Vec<Individual<G, Vec<f64>>> = Vec::with_capacity(size);
+        for idx in chosen {
+            if idx < n_parents {
+                next.push(parents.individuals()[idx].clone());
+            } else {
+                next.push(
+                    store[idx - n_parents]
+                        .take()
+                        .expect("survivor index visited once"),
+                );
+            }
+        }
+
+        debug_assert_eq!(next.len(), size);
+        Population::new(next)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // Tests use fixed seeds and exactly representable fitness values, so
@@ -593,6 +733,169 @@ mod tests {
                 .collect()
         };
         assert_eq!(run(14), run(14));
+    }
+
+    #[test]
+    fn crowding_survival_quota_is_a_full_generation() {
+        // CrowdingSurvival pools parents and offspring, so it inherits the
+        // default quota: the engine breeds a full generation.
+        let quota = <CrowdingSurvival as Survive<Bits, StdRng, Vec<f64>>>::offspring_quota(
+            &CrowdingSurvival,
+            5,
+        );
+        assert_eq!(quota, 5);
+    }
+
+    /// A population over the given two-objective points, one bitset gene
+    /// per individual.
+    fn front_pop(points: &[[f64; 2]]) -> Population<Bits, Vec<f64>> {
+        Population::new(
+            points
+                .iter()
+                .enumerate()
+                .map(|(i, o)| Individual::new(Bits::from_bools(&[i % 2 == 0]), o.to_vec()))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn crowding_survival_keeps_the_spread_of_an_overflowing_front() {
+        // One front of five members (sum 5, maximization, so mutually
+        // non-dominated) overflowing a population of three: the two
+        // extremes (infinite crowding) survive, and the inner tie (all
+        // at 1.0) breaks by pool index. Uniform subsampling, as
+        // ParetoSurvival does, would instead drop the extremes at
+        // random.
+        let parents = front_pop(&[[5.0, 0.0], [4.0, 1.0], [3.0, 2.0], [2.0, 3.0], [1.0, 4.0]]);
+        let offspring: Vec<Individual<Bits, Vec<f64>>> = Vec::new();
+        let rng = &mut StdRng::seed_from_u64(20);
+        let next = CrowdingSurvival.survive(&parents, offspring, 3, rng);
+        let objectives: Vec<Vec<f64>> = next.iter().map(|i| i.objective().clone()).collect();
+        assert_eq!(
+            objectives,
+            vec![vec![5.0, 0.0], vec![4.0, 1.0], vec![1.0, 4.0]]
+        );
+    }
+
+    #[test]
+    fn crowding_survival_drops_a_parent_dominated_by_its_offspring() {
+        // The parent [1,1] is dominated by the offspring [2,2]: the pool
+        // front is {[3,1], [2,2]}, and both of its members survive while
+        // the dominated parent drops out.
+        let parents = Population::new(vec![
+            Individual::new(Bits::from_bools(&[true, false]), vec![3.0, 1.0]),
+            Individual::new(Bits::from_bools(&[false, false]), vec![1.0, 1.0]),
+        ]);
+        let offspring = vec![Individual::new(Bits::new(0), vec![2.0, 2.0])];
+        let rng = &mut StdRng::seed_from_u64(21);
+        let next = CrowdingSurvival.survive(&parents, offspring, 2, rng);
+        let objectives: Vec<Vec<f64>> = next.iter().map(|i| i.objective().clone()).collect();
+        // Survivors leave in pool order: parent [3,1] then offspring [2,2].
+        assert_eq!(objectives, vec![vec![3.0, 1.0], vec![2.0, 2.0]]);
+    }
+
+    #[test]
+    fn crowding_survival_drops_nan_crowding_first() {
+        // The NaN vector dominates nothing, so it shares front 0 with
+        // the finite parent, but its crowding distance is NaN and sorts
+        // last: under overflow it is the one that drops.
+        let parents = Population::new(vec![
+            Individual::new(Bits::new(0), vec![1.0, 1.0]),
+            Individual::new(Bits::new(1), vec![f64::NAN, 5.0]),
+        ]);
+        let offspring: Vec<Individual<Bits, Vec<f64>>> = Vec::new();
+        let rng = &mut StdRng::seed_from_u64(22);
+        let next = CrowdingSurvival.survive(&parents, offspring, 1, rng);
+        let objectives: Vec<Vec<f64>> = next.iter().map(|i| i.objective().clone()).collect();
+        assert_eq!(objectives, vec![vec![1.0, 1.0]]);
+    }
+
+    #[test]
+    fn crowding_survival_is_rng_free() {
+        // The policy draws no randomness: different seeds must produce
+        // the identical survivor set.
+        let parents = mixed_pop();
+        let make_offspring = || {
+            vec![
+                Individual::new(Bits::new(0), vec![1.5, 1.5]),
+                Individual::new(Bits::new(0), vec![2.5, 2.5]),
+            ]
+        };
+        let run = |seed: u64| -> Vec<Vec<f64>> {
+            let rng = &mut StdRng::seed_from_u64(seed);
+            CrowdingSurvival
+                .survive(&parents, make_offspring(), 5, rng)
+                .iter()
+                .map(|i| i.objective().clone())
+                .collect()
+        };
+        assert_eq!(run(23), run(24));
+    }
+
+    /// Over random pools, `CrowdingSurvival` must keep exactly `size`
+    /// members and respect the front order: if any survivor carries rank
+    /// r, every pool member of a rank below r survives (the sort takes
+    /// whole fronts before it splits one). The fixed seeds and exactly
+    /// representable values keep the runs deterministic and comparable.
+    #[test]
+    fn crowding_survival_respects_front_order() {
+        let mut rng = StdRng::seed_from_u64(25);
+        let pool_values = [0.0, 1.0, 2.0, 3.0, 4.0];
+        for _ in 0..100 {
+            let n = rng.random_range(2..=6);
+            let objectives: Vec<Vec<f64>> = (0..2 * n)
+                .map(|_| {
+                    (0..2)
+                        .map(|_| pool_values[rng.random_range(0..pool_values.len())])
+                        .collect()
+                })
+                .collect();
+            let parents = Population::new(
+                objectives[..n]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, o)| Individual::new(Bits::from_bools(&[i % 2 == 0]), o.clone()))
+                    .collect(),
+            );
+            let offspring: Vec<Individual<Bits, Vec<f64>>> = objectives[n..]
+                .iter()
+                .enumerate()
+                .map(|(i, o)| Individual::new(Bits::new(i), o.clone()))
+                .collect();
+            // The pool ranks, computed independently of the operator.
+            let pool_objectives: Vec<Vec<f64>> = parents
+                .iter()
+                .chain(offspring.iter())
+                .map(|i| i.objective().clone())
+                .collect();
+            let ranks = crate::pareto::front_ranks(&pool_objectives);
+            let max_rank = *ranks.iter().max().unwrap();
+            let mut pool_counts = vec![0usize; max_rank + 1];
+            for &r in &ranks {
+                pool_counts[r] += 1;
+            }
+            let next = CrowdingSurvival.survive(&parents, offspring, n, &mut rng);
+            assert_eq!(next.len(), n);
+            // Survivor ranks: identical vectors carry identical ranks, so
+            // any pool index with the same objectives gives the answer.
+            let mut survivor_counts = vec![0usize; max_rank + 1];
+            let mut max_survivor_rank = 0;
+            for individual in &next {
+                let obj = individual.objective();
+                let rank = ranks[(0..pool_objectives.len())
+                    .find(|&i| &pool_objectives[i] == obj)
+                    .expect("survivor came from the pool")];
+                survivor_counts[rank] += 1;
+                max_survivor_rank = max_survivor_rank.max(rank);
+            }
+            // Every rank below the deepest survivor must be kept whole.
+            for r in 0..max_survivor_rank {
+                assert_eq!(
+                    survivor_counts[r], pool_counts[r],
+                    "rank {r} was split while a deeper rank survived"
+                );
+            }
+        }
     }
 
     #[test]
