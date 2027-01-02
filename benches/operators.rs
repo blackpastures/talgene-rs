@@ -254,6 +254,33 @@ fn bench_pareto(c: &mut Criterion) {
             b.iter(|| black_box(talgene::pareto::front_ranks(black_box(&chain_points))));
         });
     }
+    // The hypervolume indicator slices the last objective recursively,
+    // Theta(n^d): two objectives reuse the flat front above, three use a
+    // conflicting family over the third coordinate.
+    let reference2 = [0.0, 0.0];
+    for n in [32, 128] {
+        let objectives: Vec<Vec<f64>> = all_on_front[..n].to_vec();
+        group.bench_function(format!("hypervolume_2obj_n{n}"), |b| {
+            b.iter(|| {
+                black_box(talgene::pareto::hypervolume(
+                    black_box(&objectives),
+                    &reference2,
+                ))
+            });
+        });
+    }
+    let three_d: Vec<Vec<f64>> = (0..32)
+        .map(|i| vec![f64::from(i), f64::from(31 - i), f64::from(i)])
+        .collect();
+    let reference3 = [0.0, 0.0, 0.0];
+    group.bench_function("hypervolume_3obj_n32", |b| {
+        b.iter(|| {
+            black_box(talgene::pareto::hypervolume(
+                black_box(&three_d),
+                &reference3,
+            ))
+        });
+    });
     group.finish();
 
     let population = vector_population(64, 32);
