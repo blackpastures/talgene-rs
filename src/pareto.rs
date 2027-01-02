@@ -10,6 +10,9 @@
 //! Pareto operators: [`ParetoTournament`](crate::operator::ParetoTournament),
 //! [`ParetoFrontSelection`](crate::operator::ParetoFrontSelection) and
 //! [`ParetoSurvival`](crate::operator::ParetoSurvival).
+//! [`front_ranks`] extends [`pareto_front_indices`] to the full dominance
+//! hierarchy: every point carries its front rank, rank 0 being the Pareto
+//! front.
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
@@ -203,6 +206,95 @@ pub fn pareto_front(objectives: &[Vec<f64>]) -> Vec<Vec<f64>> {
         .into_iter()
         .map(|i| objectives[i].clone())
         .collect()
+}
+
+/// Per-point Pareto front rank under the maximization convention of
+/// [`dominates`]: rank `0` is the Pareto front, rank `1` the second front
+/// (dominated only by rank-0 points), and so on down the dominance
+/// hierarchy.
+///
+/// This is the NSGA-II fast non-dominated sort: front `0` holds the
+/// non-dominated points, then each later front is peeled by decrementing
+/// the domination count of the points the peeled front dominates. The
+/// result is one rank per input point; filtering the rank-`0` points
+/// reproduces [`pareto_front_indices`] exactly, NaN inputs included.
+///
+/// The rank decomposition needs the whole hierarchy, so the two-objective
+/// sort sweep (front `0` only) does not apply and the cost is the general
+/// O(n^2) pair scan: n(n-1)/2 dominance checks for n points.
+///
+/// NaN caveat, as in [`pareto_front_indices`]: NaN never compares, so a
+/// vector carrying NaN dominates nothing and is dominated by nothing, and
+/// always lands on front `0`. Vectors of different lengths never dominate
+/// either, so they too stay on front `0`. Avoid NaN objectives.
+///
+/// ```
+/// use talgene::pareto::front_ranks;
+///
+/// // Two non-dominated points and one they both dominate.
+/// let objectives = vec![vec![3.0, 1.0], vec![2.0, 2.0], vec![1.0, 1.0]];
+/// assert_eq!(front_ranks(&objectives), vec![0, 0, 1]);
+///
+/// // A dominance chain ranks strictly deeper.
+/// let chain = vec![vec![3.0, 3.0], vec![2.0, 2.0], vec![1.0, 1.0]];
+/// assert_eq!(front_ranks(&chain), vec![0, 1, 2]);
+/// ```
+#[must_use]
+pub fn front_ranks(objectives: &[Vec<f64>]) -> Vec<usize> {
+    // Borrowed slices: the scan only reads the objectives.
+    let refs: Vec<&[f64]> = objectives.iter().map(Vec::as_slice).collect();
+    front_ranks_refs(&refs)
+}
+
+/// Same as [`front_ranks`], over borrowed slices: callers whose objectives
+/// already exist somewhere (a survival pool of parents and offspring)
+/// borrow them instead of cloning every objective vector.
+pub(crate) fn front_ranks_refs(objectives: &[&[f64]]) -> Vec<usize> {
+    let n = objectives.len();
+    // `dom_count[i]`: how many points dominate `i`. `dominates_sets[i]`:
+    // the points `i` dominates, in ascending index order.
+    let mut dom_count = vec![0usize; n];
+    let mut dominates_sets: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if dominates(objectives[i], objectives[j]) {
+                dom_count[j] += 1;
+                dominates_sets[i].push(j);
+            } else if dominates(objectives[j], objectives[i]) {
+                dom_count[i] += 1;
+                dominates_sets[j].push(i);
+            }
+        }
+    }
+
+    // Peel the fronts: rank 0 is the non-dominated set; a point enters the
+    // next front once every point dominating it has been peeled. The
+    // dominance relation is acyclic (identical points never dominate), so
+    // every point's count reaches zero exactly once and the loop assigns
+    // all of them.
+    let mut ranks = vec![0usize; n];
+    let mut current: Vec<usize> = (0..n).filter(|&i| dom_count[i] == 0).collect();
+    let mut rank = 0usize;
+    while !current.is_empty() {
+        let mut next: Vec<usize> = Vec::new();
+        for &i in &current {
+            for &j in &dominates_sets[i] {
+                dom_count[j] -= 1;
+                if dom_count[j] == 0 {
+                    next.push(j);
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        rank += 1;
+        for &j in &next {
+            ranks[j] = rank;
+        }
+        current = next;
+    }
+    ranks
 }
 
 /// Indices of the individuals on the Pareto front of a vector-objective
@@ -412,5 +504,84 @@ mod tests {
         let general = front_indices_general(&refs);
         assert_eq!(general, vec![0, 1]);
         assert_eq!(pareto_front_indices_refs(&refs), general);
+    }
+
+    #[test]
+    fn front_ranks_decomposes_the_hierarchy() {
+        // Two non-dominated points and one they both dominate.
+        let objectives = vec![vec![3.0, 1.0], vec![2.0, 2.0], vec![1.0, 1.0]];
+        assert_eq!(front_ranks(&objectives), vec![0, 0, 1]);
+
+        // A dominance chain ranks strictly deeper.
+        let chain = vec![vec![3.0, 3.0], vec![2.0, 2.0], vec![1.0, 1.0]];
+        assert_eq!(front_ranks(&chain), vec![0, 1, 2]);
+
+        // Three objectives: two conflicting ends dominate the origin
+        // point, which peels to rank 1.
+        let three = vec![
+            vec![4.0, 0.0, 0.0],
+            vec![0.0, 4.0, 0.0],
+            vec![0.0, 0.0, 0.0],
+        ];
+        assert_eq!(front_ranks(&three), vec![0, 0, 1]);
+    }
+
+    #[test]
+    fn front_ranks_edge_shapes() {
+        // Empty input and a single point.
+        assert_eq!(front_ranks(&[]), Vec::<usize>::new());
+        assert_eq!(front_ranks(&[vec![1.0]]), vec![0]);
+
+        // Duplicates never dominate each other: all rank 0.
+        let dups = vec![vec![1.0, 2.0], vec![1.0, 2.0], vec![1.0, 2.0]];
+        assert_eq!(front_ranks(&dups), vec![0, 0, 0]);
+
+        // NaN never compares: it dominates nothing and is dominated by
+        // nothing, so every NaN-carrying vector stays on front 0.
+        let nan = vec![vec![f64::NAN, 1.0], vec![1.0, 1.0], vec![2.0, f64::NAN]];
+        assert_eq!(front_ranks(&nan), vec![0, 0, 0]);
+
+        // Different lengths never dominate: all rank 0.
+        let mixed_len = vec![vec![1.0], vec![1.0, 1.0], vec![0.5, 0.5, 0.5]];
+        assert_eq!(front_ranks(&mixed_len), vec![0, 0, 0]);
+    }
+
+    /// Rank-0 points must reproduce `pareto_front_indices` exactly, and
+    /// every point of rank r > 0 must be dominated by a point of rank
+    /// exactly r - 1 (the peel that emptied its count), on random inputs
+    /// with duplicates, NaN, infinities and mixed lengths, at sizes on
+    /// both sides of the sweep threshold.
+    #[test]
+    fn front_ranks_agree_with_pareto_front_indices() {
+        let mut rng = StdRng::seed_from_u64(102);
+        let pool = [-1.0, 0.0, 1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+        for _ in 0..500 {
+            let n = rng.random_range(0..=20);
+            let objectives: Vec<Vec<f64>> = (0..n)
+                .map(|_| {
+                    let len = rng.random_range(1..=3);
+                    (0..len)
+                        .map(|_| pool[rng.random_range(0..pool.len())])
+                        .collect()
+                })
+                .collect();
+            let refs: Vec<&[f64]> = objectives.iter().map(Vec::as_slice).collect();
+            let ranks = front_ranks_refs(&refs);
+
+            let front_from_ranks: Vec<usize> = (0..n).filter(|&i| ranks[i] == 0).collect();
+            assert_eq!(front_from_ranks, pareto_front_indices(&objectives));
+
+            for (i, &rank) in ranks.iter().enumerate() {
+                if rank > 0 {
+                    assert!(
+                        (0..n)
+                            .any(|j| ranks[j] == rank - 1
+                                && dominates(&objectives[j], &objectives[i])),
+                        "rank-{rank} point {i} lacks a dominator of rank {}",
+                        rank - 1
+                    );
+                }
+            }
+        }
     }
 }
