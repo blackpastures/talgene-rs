@@ -33,6 +33,64 @@ pub trait Mutate<G: Genome, R: Rng>: std::fmt::Debug {
     fn mutate(&self, genome: &G, rng: &mut R) -> G;
 }
 
+/// A [`Mutate`] operator backed by a closure.
+///
+/// [`MutateFn::new`] adapts any closure that is `Send + Sync` into a
+/// mutator: the closure receives the genome and the run's RNG and
+/// returns the mutated copy, so it may implement any perturbation the
+/// caller can write as a function. The closure carries no `Debug` bound
+/// (closures implement neither `Debug` nor most other traits), so
+/// [`Debug`](std::fmt::Debug) prints a fixed label instead.
+///
+/// ```
+/// use talgene::prelude::*;
+/// use rand::rngs::StdRng;
+/// use rand::SeedableRng;
+///
+/// // Flip the first bit, always.
+/// let flip_first = MutateFn::new(|g: &Bits, _: &mut StdRng| {
+///     let mut clone = g.clone();
+///     if !clone.is_empty() {
+///         clone.flip(0);
+///     }
+///     clone
+/// });
+/// let mut rng = StdRng::seed_from_u64(0);
+/// let g = Bits::from_bools(&[false, false, true]);
+/// let mutated = flip_first.mutate(&g, &mut rng);
+/// assert_eq!(mutated, Bits::from_bools(&[true, false, true]));
+/// ```
+pub struct MutateFn<F> {
+    f: F,
+}
+
+impl<F> MutateFn<F> {
+    /// Wrap `f` as a mutation operator.
+    #[must_use]
+    pub fn new(f: F) -> Self {
+        Self { f }
+    }
+}
+
+impl<F, G, R> Mutate<G, R> for MutateFn<F>
+where
+    G: Genome,
+    R: Rng,
+    F: Fn(&G, &mut R) -> G + Send + Sync,
+{
+    fn mutate(&self, genome: &G, rng: &mut R) -> G {
+        (self.f)(genome, rng)
+    }
+}
+
+// Manual impl: the derive would add an `F: Debug` bound that closures
+// never satisfy (the `RepairFn` lesson).
+impl<F> std::fmt::Debug for MutateFn<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MutateFn(<closure>)")
+    }
+}
+
 /// Bit-flip mutation: flips exactly one uniformly random bit.
 ///
 /// Pairs with [`Evolver::mutation_rate`](crate::engine::Evolver::mutation_rate),
@@ -674,5 +732,31 @@ mod tests {
         assert_eq!(Redraw.mutate(&g, &mut rng), g);
         let p = Permutation::identity(0);
         assert_eq!(Redraw.mutate(&p, &mut rng), p);
+    }
+
+    #[test]
+    fn mutate_fn_runs_the_closure() {
+        // The doctest's always-flip-the-first-bit policy.
+        let flip_first = MutateFn::new(|g: &Bits, _: &mut StdRng| {
+            let mut clone = g.clone();
+            if !clone.is_empty() {
+                clone.flip(0);
+            }
+            clone
+        });
+        let mut rng = StdRng::seed_from_u64(1);
+        let g = Bits::from_bools(&[false, false, true]);
+        assert_eq!(
+            flip_first.mutate(&g, &mut rng),
+            Bits::from_bools(&[true, false, true])
+        );
+        // Empty genomes pass through untouched.
+        assert_eq!(flip_first.mutate(&Bits::new(0), &mut rng), Bits::new(0));
+    }
+
+    #[test]
+    fn mutate_fn_debug_is_printable_without_a_closure_bound() {
+        let m = MutateFn::new(|g: &Bits, _: &mut StdRng| g.clone());
+        assert!(format!("{m:?}").contains("MutateFn"));
     }
 }

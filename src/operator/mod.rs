@@ -101,6 +101,20 @@
 //! - [`ParetoSurvival`]: preserve the
 //!   Pareto front of parents and offspring (vector objectives).
 //!
+//! ## Closure adapters
+//!
+//! Every operator trait has a `*Fn` adapter turning a plain closure into
+//! an operator: [`SelectFn`], [`CrossFn`], [`MutateFn`], [`SurviveFn`]
+//! and [`RepairFn`], plus [`MigrateFn`](crate::MigrateFn) for migration.
+//! Each wraps an `Fn` closure that is `Send + Sync` and takes the method's
+//! arguments minus the receiver, so a policy that does not warrant a named
+//! type stays a one-liner. [`SurviveFn::with_quota`] additionally
+//! overrides [`Survive::offspring_quota`]; the others use the trait's
+//! defaults. [`SelectFn`]'s closure returns the index of the individual to
+//! pick, not a reference: the higher-ranked bound a reference-returning
+//! closure needs is never satisfied by a closure built without an explicit
+//! type ascription.
+//!
 //! ## Meta-operators
 //!
 //! [`MetaSelection`], [`MetaCrossover`] and [`MetaMutation`] hold several
@@ -184,14 +198,16 @@ mod selection;
 mod survival;
 
 pub use crossover::{
-    Arithmetic, Blend, Cross, Cycle, HalfUniform, MultiPoint, OrderCross, PartialMatched,
+    Arithmetic, Blend, Cross, CrossFn, Cycle, HalfUniform, MultiPoint, OrderCross, PartialMatched,
     PositionBased, PrefixOrder, SimulatedBinary, SinglePoint, Uniform,
 };
 pub use meta::{MetaCrossover, MetaMutation, MetaSelection};
-pub use mutation::{BitFlip, Gaussian, Inversion, Mutate, Polynomial, Redraw, Shuffle, Swap};
+pub use mutation::{
+    BitFlip, Gaussian, Inversion, Mutate, MutateFn, Polynomial, Redraw, Shuffle, Swap,
+};
 pub use repair::{Repair, RepairFn};
 pub use selection::{
     Boltzmann, ExponentialRank, LinearRank, Neighborhood, ParetoFrontSelection, ParetoTournament,
-    Random, Roulette, Select, StochasticUniversal, Tournament, Truncation,
+    Random, Roulette, Select, SelectFn, StochasticUniversal, Tournament, Truncation,
 };
-pub use survival::{FitnessSurvival, ParetoSurvival, Survive};
+pub use survival::{FitnessSurvival, ParetoSurvival, Survive, SurviveFn};

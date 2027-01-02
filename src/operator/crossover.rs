@@ -59,6 +59,69 @@ pub trait Cross<G: Genome, R: Rng>: std::fmt::Debug {
     fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G);
 }
 
+/// A [`Cross`] operator backed by a closure.
+///
+/// [`CrossFn::new`] adapts any closure that is `Send + Sync` into a
+/// crossover: the closure receives the two parents and the run's RNG and
+/// returns the offspring pair, so it may implement any recombination the
+/// caller can write as a function. The closure carries no `Debug` bound
+/// (closures implement neither `Debug` nor most other traits), so
+/// [`Debug`](std::fmt::Debug) prints a fixed label instead.
+///
+/// ```
+/// use talgene::prelude::*;
+/// use rand::rngs::StdRng;
+/// use rand::SeedableRng;
+///
+/// // Single-point crossover with a fixed pivot: swap the tails.
+/// let tail_swap = CrossFn::new(|a: &Bits, b: &Bits, _: &mut StdRng| {
+///     let mid = a.len() / 2;
+///     let mut c1 = a.clone();
+///     let mut c2 = b.clone();
+///     for i in mid..a.len() {
+///         c1.set(i, b.get(i));
+///         c2.set(i, a.get(i));
+///     }
+///     (c1, c2)
+/// });
+/// let mut rng = StdRng::seed_from_u64(0);
+/// let a = Bits::from_bools(&[true, true, false, false]);
+/// let b = Bits::from_bools(&[false, false, true, true]);
+/// let (c1, c2) = tail_swap.cross(&a, &b, &mut rng);
+/// assert_eq!(c1, Bits::from_bools(&[true, true, true, true]));
+/// assert_eq!(c2, Bits::from_bools(&[false, false, false, false]));
+/// ```
+pub struct CrossFn<F> {
+    f: F,
+}
+
+impl<F> CrossFn<F> {
+    /// Wrap `f` as a crossover operator.
+    #[must_use]
+    pub fn new(f: F) -> Self {
+        Self { f }
+    }
+}
+
+impl<F, G, R> Cross<G, R> for CrossFn<F>
+where
+    G: Genome,
+    R: Rng,
+    F: Fn(&G, &G, &mut R) -> (G, G) + Send + Sync,
+{
+    fn cross(&self, a: &G, b: &G, rng: &mut R) -> (G, G) {
+        (self.f)(a, b, rng)
+    }
+}
+
+// Manual impl: the derive would add an `F: Debug` bound that closures
+// never satisfy (the `RepairFn` lesson).
+impl<F> std::fmt::Debug for CrossFn<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CrossFn(<closure>)")
+    }
+}
+
 /// Single-point crossover: swap the tails of the parents after a random
 /// pivot.
 ///
@@ -1294,5 +1357,32 @@ mod tests {
     #[should_panic(expected = "eta must be positive")]
     fn sbx_zero_eta_panics() {
         let _ = SimulatedBinary::new(0.0, 1.0, 0.0);
+    }
+
+    #[test]
+    fn cross_fn_runs_the_closure() {
+        // The doctest's fixed-pivot tail swap.
+        let tail_swap = CrossFn::new(|a: &Bits, b: &Bits, _: &mut StdRng| {
+            let mid = a.len() / 2;
+            let mut c1 = a.clone();
+            let mut c2 = b.clone();
+            for i in mid..a.len() {
+                c1.set(i, b.get(i));
+                c2.set(i, a.get(i));
+            }
+            (c1, c2)
+        });
+        let mut rng = StdRng::seed_from_u64(1);
+        let a = Bits::from_bools(&[true, true, false, false]);
+        let b = Bits::from_bools(&[false, false, true, true]);
+        let (c1, c2) = tail_swap.cross(&a, &b, &mut rng);
+        assert_eq!(c1, Bits::from_bools(&[true, true, true, true]));
+        assert_eq!(c2, Bits::from_bools(&[false, false, false, false]));
+    }
+
+    #[test]
+    fn cross_fn_debug_is_printable_without_a_closure_bound() {
+        let cx = CrossFn::new(|a: &Bits, _: &Bits, _: &mut StdRng| (a.clone(), a.clone()));
+        assert!(format!("{cx:?}").contains("CrossFn"));
     }
 }
