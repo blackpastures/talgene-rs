@@ -12,7 +12,9 @@
 //! [`ParetoSurvival`](crate::operator::ParetoSurvival).
 //! [`front_ranks`] extends [`pareto_front_indices`] to the full dominance
 //! hierarchy: every point carries its front rank, rank 0 being the Pareto
-//! front.
+//! front. The [`hypervolume`] indicator measures the objective volume a
+//! front dominates above a reference point, the standard quality metric
+//! of multi-objective search.
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
@@ -331,6 +333,125 @@ pub(crate) fn pareto_front_of_pool<'a, G: Genome>(
     pareto_front_indices_refs(&objectives)
 }
 
+/// The hypervolume indicator: the volume of the objective region that
+/// `front` dominates and that dominates `reference`.
+///
+/// Under the maximization convention the region is the union of the boxes
+/// `[reference, p]` over the front points `p` (component-wise, `p >=
+/// reference` per dimension; dimensions where a point falls short of the
+/// reference contribute nothing). `reference` is the nadir point: pick it
+/// component-wise worse than every point of interest, e.g. the worst
+/// objectives seen so far. The indicator rewards fronts that are both
+/// close to the optimum and spread along the trade-off surface, which is
+/// what makes it the standard quality metric of multi-objective
+/// optimization.
+///
+/// Vectors that dominate nothing under the [`dominates`] convention
+/// contribute nothing: vectors carrying NaN (NaN never compares) and
+/// vectors whose length differs from the reference (the comparison is
+/// undefined) are skipped. An empty front yields `0.0`.
+///
+/// The reference must be non-empty and have only finite coordinates (a
+/// NaN or empty reference is invalid input, and the function panics);
+/// front points may carry infinities. The sum of products can overflow
+/// to infinity like any f64 computation on extreme inputs.
+///
+/// The cost is a recursive slicing of the last objective, Θ(n^d) for n
+/// points in d dimensions: fine for indicator-sized fronts (hundreds of
+/// points), but this is a metric, not a search hot path. A dedicated
+/// two-objective sweep-style fast path is possible if it ever becomes
+/// hot; flagged, not built.
+///
+/// ```
+/// use talgene::pareto::hypervolume;
+///
+/// // Two conflicting points around a [0, 0] nadir: the union of two
+/// // 3 x 1 rectangles minus their overlap.
+/// let front = vec![vec![3.0, 1.0], vec![1.0, 3.0]];
+/// assert_eq!(hypervolume(&front, &[0.0, 0.0]), 5.0);
+///
+/// // A single point is the box between it and the reference.
+/// let single = vec![vec![2.0, 2.0]];
+/// assert_eq!(hypervolume(&single, &[0.0, 0.0]), 4.0);
+/// ```
+///
+/// # Panics
+///
+/// Panics if `reference` is empty or carries a non-finite coordinate.
+#[must_use]
+pub fn hypervolume(front: &[Vec<f64>], reference: &[f64]) -> f64 {
+    assert!(
+        !reference.is_empty(),
+        "the reference point needs at least one objective"
+    );
+    assert!(
+        reference.iter().all(|v| v.is_finite()),
+        "reference coordinates must be finite"
+    );
+    // Keep only the vectors that can contribute a region: matching
+    // length, no NaN. Everything else dominates nothing (see above).
+    let points: Vec<&[f64]> = front
+        .iter()
+        .map(Vec::as_slice)
+        .filter(|p| p.len() == reference.len() && !p.iter().any(|v| v.is_nan()))
+        .collect();
+    hv_recursive(&points, reference)
+}
+
+/// Recursive slicing of the last objective: sort the points by it
+/// descending, clip the slice boundaries at the reference, and multiply
+/// each slice's width by the (d - 1)-dimensional hypervolume of the
+/// prefixes' projections (every point sorted at or above a slice reaches
+/// it in the last objective). The base case is one dimension: the best
+/// point's excess over the reference.
+fn hv_recursive(points: &[&[f64]], reference: &[f64]) -> f64 {
+    let n = points.len();
+    if n == 0 {
+        return 0.0;
+    }
+    let d = reference.len();
+    if d == 1 {
+        let best = points
+            .iter()
+            .map(|p| p[0])
+            .fold(f64::NEG_INFINITY, f64::max);
+        return (best - reference[0]).max(0.0);
+    }
+    // Sort by the last objective descending. Ties are irrelevant: the
+    // slices between equal values have zero width, and `total_cmp` keeps
+    // the order total (-0.0/+0.0 included).
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_unstable_by(|&a, &b| points[b][d - 1].total_cmp(&points[a][d - 1]));
+    // Boundaries in sorted order, clipped at the reference: each is the
+    // top of the slice below it. Descending by construction, so every
+    // slice width is non-negative.
+    let r_last = reference[d - 1];
+    let bounds: Vec<f64> = order
+        .iter()
+        .map(|&i| points[i][d - 1].max(r_last))
+        .collect();
+    let mut result = 0.0;
+    for k in 0..n {
+        let upper = bounds[k];
+        let lower = if k + 1 < n { bounds[k + 1] } else { r_last };
+        let width = upper - lower;
+        if width <= 0.0 {
+            // A zero-width slice (ties, or points at the reference) adds
+            // nothing.
+            continue;
+        }
+        // The slice's coverage is the (d - 1)-dimensional hypervolume of
+        // the projections of the points sorted at or above this slice.
+        let sub: Vec<&[f64]> = order[..=k]
+            .iter()
+            .map(|&i| points[i])
+            .map(|p| &p[..d - 1])
+            .collect();
+        result += width * hv_recursive(&sub, &reference[..d - 1]);
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     // Tests use exactly representable values, so strict float comparisons
@@ -583,5 +704,111 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Brute-force reference for the property test: inclusion-exclusion
+    /// over point subsets. Each subset's box intersection is `[reference,
+    /// component-wise minimum]`, and the alternating sum of the boxes'
+    /// volumes is the union's. Exact for small inputs; exponential in the
+    /// point count, which the test keeps at six or fewer.
+    fn hypervolume_inclusion_exclusion(points: &[Vec<f64>], reference: &[f64]) -> f64 {
+        let d = reference.len();
+        let n = points.len();
+        let mut total = 0.0;
+        for mask in 1..(1usize << n) {
+            let mut vol = 1.0;
+            for k in 0..d {
+                let mut m = f64::INFINITY;
+                for (i, p) in points.iter().enumerate() {
+                    if mask >> i & 1 == 1 {
+                        m = m.min(p[k]);
+                    }
+                }
+                vol *= (m - reference[k]).max(0.0);
+            }
+            // Odd-sized subsets add, even-sized subtract.
+            let sign = if mask.count_ones() % 2 == 1 {
+                1.0
+            } else {
+                -1.0
+            };
+            total += sign * vol;
+        }
+        total
+    }
+
+    #[test]
+    fn hypervolume_known_values() {
+        // A single point: the box between it and the reference.
+        assert_eq!(hypervolume(&[vec![2.0, 2.0]], &[0.0, 0.0]), 4.0);
+        // Two conflicting points: 3 + 3 - 1.
+        assert_eq!(
+            hypervolume(&[vec![3.0, 1.0], vec![1.0, 3.0]], &[0.0, 0.0]),
+            5.0
+        );
+        // A dominated point adds nothing.
+        assert_eq!(
+            hypervolume(&[vec![2.0, 2.0], vec![1.0, 1.0]], &[0.0, 0.0]),
+            4.0
+        );
+        // A negative reference grows the box in both directions.
+        assert_eq!(hypervolume(&[vec![2.0, 2.0]], &[-1.0, -1.0]), 9.0);
+        // Points below the reference contribute nothing.
+        assert_eq!(hypervolume(&[vec![5.0, -1.0]], &[0.0, 0.0]), 0.0);
+        // An empty front.
+        assert_eq!(hypervolume(&[], &[0.0, 0.0]), 0.0);
+        // Three objectives: the box decomposes along the third.
+        assert_eq!(hypervolume(&[vec![2.0, 2.0, 2.0]], &[0.0, 0.0, 0.0]), 8.0);
+    }
+
+    #[test]
+    fn hypervolume_skips_undefined_vectors() {
+        // NaN vectors dominate nothing, so they contribute nothing.
+        let front = vec![vec![2.0, 2.0], vec![f64::NAN, 1.0]];
+        assert_eq!(hypervolume(&front, &[0.0, 0.0]), 4.0);
+        // Length mismatch: the comparison is undefined, skip.
+        let front = vec![vec![2.0, 2.0], vec![1.0, 1.0, 1.0]];
+        assert_eq!(hypervolume(&front, &[0.0, 0.0]), 4.0);
+    }
+
+    /// The slicing recursion must match the inclusion-exclusion reference
+    /// on random inputs across one to three objectives, negatives,
+    /// duplicates and zeros included. Exactly representable values keep
+    /// the comparison strict.
+    #[test]
+    fn hypervolume_matches_inclusion_exclusion() {
+        let mut rng = StdRng::seed_from_u64(103);
+        let pool = [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0];
+        for _ in 0..2000 {
+            let d = rng.random_range(1..=3);
+            let n = rng.random_range(0..=6);
+            let reference: Vec<f64> = (0..d)
+                .map(|_| pool[rng.random_range(0..pool.len())])
+                .collect();
+            let front: Vec<Vec<f64>> = (0..n)
+                .map(|_| {
+                    (0..d)
+                        .map(|_| pool[rng.random_range(0..pool.len())])
+                        .collect()
+                })
+                .collect();
+            assert_eq!(
+                hypervolume(&front, &reference),
+                hypervolume_inclusion_exclusion(&front, &reference),
+                "d={d} n={n} front={front:?} reference={reference:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "at least one objective")]
+    fn hypervolume_rejects_an_empty_reference() {
+        let _ = hypervolume(&[], &[]);
+    }
+
+    #[test]
+    #[should_panic(expected = "must be finite")]
+    fn hypervolume_rejects_a_nan_reference() {
+        let _ = hypervolume(&[vec![1.0, 1.0]], &[f64::NAN, 0.0]);
     }
 }
