@@ -4,6 +4,165 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2027-01-02
+
+Breaking release: the module tree is restructured, objective handling
+is redesigned around survival operators, and the naming convention
+codified in the crate docs lands. The breaking surface is API shape,
+not behavior: every rename and move is behavior-preserving, the
+engine refactor and the new Pareto front scan were verified
+bit-identical against 0.2 on seeded runs, and seeded runs remain
+exactly reproducible within a version.
+
+### Added
+
+- Survival operators: `Survive` decides how the next population is
+  assembled from parents and offspring, replacing the sealed
+  `Objective` trait with an open operator. Two built-ins:
+  `FitnessSurvival` (scalar, carries an `elite_count`; the scalar
+  default) and `ParetoSurvival` (vector, preserves the Pareto front
+  of parents and offspring; the multi-objective default).
+- The engines split by objective kind and share one private core and
+  one builder surface: `Evolver` for scalar objectives,
+  `MultiObjectiveEvolver` for vector objectives. The generation, run
+  and stop types split with them: `Generation` /
+  `MultiObjectiveGeneration`, `RunResult` / `MultiObjectiveRunResult`,
+  `StopCondition` / `MultiObjectiveStopCondition`. Scalar search
+  tracks a best-ever individual and stagnation, vector search tracks a
+  Pareto front. The kind-agnostic stop conditions (`MaxGenerations`,
+  `MaxEvaluations`, `SolutionFound`, `StopWhen`) implement both stop
+  traits, so budgets and solution predicates work unchanged on either
+  engine; a `StopWhen` closure annotates the generation type it
+  receives.
+- `MultiObjectiveIslands`: several `MultiObjectiveEvolver`s in
+  lockstep, merging their populations into `MultiObjectiveGeneration`s
+  whose front covers the pooled individuals; `run` returns a
+  `MultiObjectiveRunResult` carrying the final merged front. Each
+  migration round hands every policy one donor per island: a uniformly
+  random member of the island's Pareto front, drawn in island order
+  from the master RNG before any island is modified. `Islands` and
+  `SteadyStateEvolver` stay scalar-only, as before.
+- Selection and migration generalize to vector objectives wherever
+  the algorithm allows it: `MetaSelection` takes the objective type
+  parameter `Select` already carries (defaulted to `f64`), `Random`
+  implements the vector instantiation (the uniform draw never reads
+  the objective), and `Migrate`, `MetaMigration` and the
+  objective-agnostic topologies (`Clockwise`, `RandomAssignment`) take
+  the same defaulted parameter. The remaining scalar selectors and the
+  worst-replacement topologies stay scalar-only: they need a total
+  order on the objective, which `Vec<f64>` does not provide.
+- Repair strategies: `Repair` is the fifth operator trait, restoring
+  genome invariants after breeding (`fn repair(&self, genome: G,
+  rng: &mut R) -> G`), and `RepairFn` adapts a plain closure. The
+  engines' `repair` builder applies a configured strategy to every
+  bred offspring and once to the seed population. A strategy may draw
+  from the run's RNG; repair is never gated by a probability
+  (correctness, not exploration), and a stochastic strategy shifts the
+  draw stream exactly as `mutation_rate` does.
+- The Pareto example gains a second phase on the island model, so the
+  CI smoke test exercises the multi-objective driver end to end.
+
+### Changed
+
+- Breaking: the module tree is restructured so every module has one
+  semantically correct scope, with singular names like `std::iter`:
+
+  | Before (0.2)                                                       | After (0.3)            |
+  | ------------------------------------------------------------------ | ---------------------- |
+  | `talgene::evolve::*`, `talgene::island::*`, `talgene::steady_state::*` | `talgene::engine::*` |
+  | `talgene::multiobjective::MultiObjectiveEvolver`                   | `talgene::engine::MultiObjectiveEvolver` |
+  | `talgene::multiobjective::ParetoTournament` and the Pareto operators | `talgene::operator::*` |
+  | `talgene::multiobjective::{dominates, pareto_front, pareto_front_indices, pareto_front_of}` | `talgene::pareto::*` |
+  | `talgene::operators::*`                                            | `talgene::operator::*` |
+
+  Only module paths move in this step; the renames are below. The
+  crate root re-exports and the prelude are unchanged: `use
+  talgene::prelude::*;` keeps working as-is, and every name that was
+  at the root is still at the root.
+- Breaking renames, landing the naming convention the crate docs and
+  AGENTS.md now codify. Action traits carry the imperative verb of
+  their method (`Select::select`, `Mutate::mutate`, `Cross::cross`,
+  `Survive::survive`, `Migrate::migrate`, `Repair::repair`); the 0.2
+  traits rename accordingly: `Selector` -> `Select`, `Mutator` ->
+  `Mutate`, `Crossover` -> `Cross`, `Migrator` -> `Migrate`. The stop
+  conditions' query method is `should_stop`, not `stop`; the trait
+  names stay, predicate traits being the documented noun-name
+  exception. The `-or`-suffixed operators join the action-noun family
+  the rest already use: `MetaSelector` -> `MetaSelection`,
+  `FrontSelector` -> `ParetoFrontSelection`. `Pareto` now marks only
+  mechanisms defined by the dominance relation or front set, so
+  track-level types carry the track name (`MultiObjectiveEvolver`,
+  `MultiObjectiveIslands`, and the new run artifacts above), and the
+  prose says "multi-objective evolution" where the old docs said
+  "Pareto evolution". All renames are pure API changes: no behavior
+  change, seeded runs reproduce exactly.
+- Breaking for custom `Repairable` implementors: the genome
+  reconstruction path becomes lenient and the capability's provided
+  method a genome-level operation. `Seq::from_genes` no longer
+  validates, so operators rebuild genomes through it without tripping
+  a debug assertion when a crossover or redraw produces a temporarily
+  invalid sequence; `Repairable::repair(self) -> Self` (default
+  identity) replaces `repair_genes(&mut Vec<Gene>)` and restores the
+  invariants. `Redraw` rebuilds through the lenient path and repairs
+  the rebuilt genome; the RNG draw sequence is unchanged, so seeded
+  runs reproduce exactly. The inherent constructors stay strict:
+  `Permutation::new` still panics on invalid input, and the crossover
+  docs no longer promise a panic for invalid permutation children.
+- Breaking: the engines' `repair` builder takes a `Repair` strategy
+  instead of a bare `Fn(&mut G)` closure. Migration is mechanical:
+  `.repair(|g: &mut G| ...)` becomes `.repair(RepairFn::new(|g: G|
+  ...))`. The seed pass is unchanged: a configured strategy is applied
+  once to the seed population and re-evaluated, as in 0.2.
+
+### Removed
+
+- Breaking: the sealed `Objective` trait, the `.elitism(n)` and
+  `.pareto_elitism(b)` shorthands, and the `O` objective parameter on
+  the engines. `.survive(FitnessSurvival::new(n))` and
+  `.survive(ParetoSurvival::new(b))` install exactly the operators the
+  shorthands used to construct; scalar search is `Evolver<G, F, R>`
+  and vector search is `MultiObjectiveEvolver<G, F, R>`, with the
+  kind-split run types carrying the summaries the old `Vec<f64>`
+  instantiations carried (`Generation<G, Vec<f64>>` ->
+  `MultiObjectiveGeneration<G>`, and likewise for the run and stop
+  types).
+
+### Performance
+
+- Two-objective Pareto fronts are computed with a sort sweep instead
+  of the quadratic scan: sort by the first objective, then walk runs
+  of equal first objective while tracking the best second objective
+  strictly to the left and the run maximum. The sweep applies from 16
+  points up; below that the double scan's few comparisons win, and any
+  other component count or a NaN anywhere falls back to the general
+  scan, preserving the documented NaN semantics. Output is identical
+  (ascending index order, duplicate-on-front semantics, the
+  -0.0/+0.0 edge included) and the sweep consumes no RNG, so seeded
+  runs stay bit-identical. Criterion medians against 0.2: the front
+  scan at n = 32 drops from 1.31 µs to 0.30 µs (4.4x) and at n = 128
+  from 22.07 µs to 1.22 µs (18.1x); multi-objective runs speed up 2.5x
+  to 4.1x. One regression, stated plainly: k-contendant tournament
+  fronts sit below the sweep threshold and pay the dispatch check, a
+  residual ~2% on that microbenchmark.
+
+### Documentation
+
+- The crate docs gain a Naming section, mirrored as a rule in
+  AGENTS.md: `Pareto` names dominance/front-defined mechanisms,
+  `MultiObjective` names track-level types, scalar types carry no
+  prefix; action traits carry the imperative verb of their method;
+  predicate traits keep noun names and their query takes question form
+  (`should_stop`); concrete operators carry the mechanism's domain
+  term, with the role's action noun completing the name when the bare
+  term alone is ambiguous. The literature reserves "Pareto" for
+  dominance-defined nouns and says "multi-objective" for the track.
+- The crate docs separate the two repair mechanisms: the `Repairable`
+  capability (`random_gene` + `repair`, used by `Redraw`) versus the
+  engine's `repair` strategy (user-defined invariants applied to every
+  bred offspring, seeds included). The operator module docs gain a
+  Repair section and the design note that repair is never gated by a
+  probability.
+
 ## [0.2.0] - 2026-12-28
 
 Default hardening and seed repair. The public API is unchanged; the
