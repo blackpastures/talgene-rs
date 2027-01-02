@@ -390,9 +390,12 @@ macro_rules! engine_api {
             /// and mutation but before fitness evaluation.
             ///
             /// Use this to enforce genome invariants the operators can
-            /// break (a segment-swap crossover on a permutation, say):
-            /// this hook is where a [`Genome`]-level repair capability is
-            /// applied.
+            /// break (a segment-swap crossover on a permutation, say).
+            /// This hook is separate from the
+            /// [`Repairable`](crate::Repairable) capability: that trait
+            /// restores a built-in genome's invariants inside
+            /// [`Redraw`](crate::operator::Redraw), while the hook
+            /// enforces whatever invariant you define.
             ///
             /// The initial population is held to the same invariant: when
             /// this hook is configured, the seeds are repaired and

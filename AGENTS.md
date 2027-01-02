@@ -87,6 +87,10 @@ cargo run --example onemax        # CI example smoke test
 - Invalid constructor parameters panic (`assert!`) rather than being
   silently clamped: see `SimulatedBinary::new`, `Neighborhood::new`,
   `validate_bounds` in `src/operator/mod.rs`, and CHANGELOG 0.1.1.
+  The reconstruction path is the deliberate exception: `Seq::from_genes`
+  rebuilds leniently (the sequence may be temporarily invalid) and
+  `Repairable::repair` restores the invariants; inherent constructors
+  like `Permutation::new` stay strict.
 - Bounded real-coded operators fold out-of-bounds values back into range
   by reflection (`mirror_into_bounds`), not by clamping.
 - Multi-objective naming convention: "Pareto" marks mechanisms defined
