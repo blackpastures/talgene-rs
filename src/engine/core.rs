@@ -10,14 +10,14 @@ use rand::Rng;
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operator::{Cross, Mutate, Select, Survive};
+use crate::operator::{Cross, Mutate, Repair, Select, Survive};
 
 /// The engine mechanics shared by [`Evolver`] and
 /// [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver).
 ///
 /// Holds everything that does not depend on the objective kind: the
-/// population, the operators and their rates, the repair and solution
-/// hooks, and the run counters. Each engine adds its kind-specific state
+/// population, the operators and their rates, the repair strategy, the
+/// solution hook, and the run counters. Each engine adds its kind-specific state
 /// (the termination conditions, plus best-ever and stagnation tracking
 /// for scalar search), breeds and evaluates through the core, and hands
 /// the finished population to its own generation constructor.
@@ -35,8 +35,7 @@ pub(crate) struct EngineCore<G: Genome, F, R: Rng, O> {
     pub(crate) mutation_rate: f64,
     #[allow(clippy::type_complexity)] // boxed solution predicate; see `solution_when`
     pub(crate) solution_when: Option<Box<dyn Fn(&G) -> bool + Send + Sync>>,
-    #[allow(clippy::type_complexity)] // boxed repair hook; see `repair`
-    pub(crate) repair: Option<Box<dyn Fn(&mut G) + Send + Sync>>,
+    pub(crate) repair: Option<Box<dyn Repair<G, R> + Send + Sync>>,
     // One-shot flag: set by `repair`, consumed by the first generation
     // call, which repairs and re-evaluates the seed population.
     pub(crate) repair_pending: bool,
@@ -98,13 +97,14 @@ impl<G: Genome, F, R: Rng, O> EngineCore<G, F, R, O> {
             }
         }
 
-        // Repair hook: enforce genome invariants after breeding, before
-        // evaluation (carried-over individuals are already valid and skip
-        // this).
+        // Repair strategy: enforce genome invariants after breeding,
+        // before evaluation (carried-over individuals are already valid
+        // and skip this).
         if let Some(repair) = &self.repair {
-            for genome in &mut genomes {
-                repair(genome);
-            }
+            genomes = genomes
+                .into_iter()
+                .map(|genome| repair.repair(genome, &mut self.rng))
+                .collect();
         }
 
         genomes
@@ -138,9 +138,9 @@ where
     F: Fn(&G) -> O,
 {
     /// Repair and re-evaluate the seed population, once, when a repair
-    /// hook is configured.
+    /// strategy is configured.
     ///
-    /// Seeds are evaluated at construction, before any hook can be set,
+    /// Seeds are evaluated at construction, before any strategy can be set,
     /// so without this pass a malformed genome could be evaluated and
     /// carried into the best-ever tracking unrepaired. The pass runs on
     /// the first generation call: before generation 0 is yielded, or
@@ -153,15 +153,13 @@ where
         let Some(repair) = self.repair.as_ref() else {
             return;
         };
-        let mut genomes: Vec<G> = self
+        let genomes: Vec<G> = self
             .population
             .individuals()
             .iter()
             .map(|ind| ind.genome().clone())
+            .map(|genome| repair.repair(genome, &mut self.rng))
             .collect();
-        for genome in &mut genomes {
-            repair(genome);
-        }
         let objective = &self.objective;
         let individuals: Vec<Individual<G, O>> = genomes
             .into_iter()
@@ -171,7 +169,7 @@ where
     }
 
     /// Crate-internal entry point: run [`repair_seeds`](Self::repair_seeds)
-    /// when a repair hook is configured and the seeds have not been
+    /// when a repair strategy is configured and the seeds have not been
     /// repaired yet. Idempotent: the one-shot flag makes later calls
     /// no-ops.
     pub(crate) fn repair_seeds_if_pending(&mut self) {
@@ -386,19 +384,22 @@ macro_rules! engine_api {
                 self
             }
 
-            /// Repair every bred offspring genome in place, after crossover
-            /// and mutation but before fitness evaluation.
+            /// Set the repair strategy applied to every bred offspring
+            /// genome, after crossover and mutation but before fitness
+            /// evaluation.
             ///
             /// Use this to enforce genome invariants the operators can
             /// break (a segment-swap crossover on a permutation, say).
-            /// This hook is separate from the
+            /// The strategy is separate from the
             /// [`Repairable`](crate::Repairable) capability: that trait
             /// restores a built-in genome's invariants inside
-            /// [`Redraw`](crate::operator::Redraw), while the hook
-            /// enforces whatever invariant you define.
+            /// [`Redraw`](crate::operator::Redraw), while a strategy
+            /// enforces whatever invariant you define; see
+            /// [`Repair`](crate::operator::Repair) and
+            /// [`RepairFn`](crate::operator::RepairFn).
             ///
             /// The initial population is held to the same invariant: when
-            /// this hook is configured, the seeds are repaired and
+            /// a strategy is configured, the seeds are repaired and
             /// re-evaluated before the first generation is bred or yielded,
             /// so a malformed seed can never be evaluated or carried
             /// forward. The re-evaluation pass is not counted in
@@ -419,16 +420,18 @@ macro_rules! engine_api {
             ///     fitness,
             ///     StdRng::seed_from_u64(0),
             /// )
-            /// .repair(|g: &mut Permutation| {
-            ///     if !g.is_valid() {
-            ///         *g = Permutation::identity(g.len());
+            /// .repair(RepairFn::new(|g: Permutation| {
+            ///     if g.is_valid() {
+            ///         g
+            ///     } else {
+            ///         Permutation::identity(g.len())
             ///     }
-            /// });
+            /// }));
             /// ```
             #[must_use]
             pub fn repair<P>(mut self, repair: P) -> Self
             where
-                P: Fn(&mut G) + Send + Sync + 'static,
+                P: Repair<G, R> + Send + Sync + 'static,
             {
                 self.core.repair = Some(Box::new(repair));
                 self.core.repair_pending = true;

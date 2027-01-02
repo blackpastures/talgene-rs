@@ -9,7 +9,7 @@ use rand::Rng;
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operator::{Cross, FitnessSurvival, Mutate, Select, Survive, Tournament};
+use crate::operator::{Cross, FitnessSurvival, Mutate, Repair, Select, Survive, Tournament};
 
 use super::core::{EngineCore, engine_api};
 use super::generation::Generation;
@@ -158,7 +158,7 @@ where
     }
 
     /// Crate-internal entry point: run the seed repair pass when a repair
-    /// hook is configured and the seeds have not been repaired yet.
+    /// strategy is configured and the seeds have not been repaired yet.
     /// Idempotent: the one-shot flag makes later calls no-ops.
     pub(crate) fn repair_seeds_if_pending(&mut self) {
         self.core.repair_seeds_if_pending();
@@ -340,6 +340,7 @@ mod tests {
     use crate::encoding::Bits;
     use crate::engine::StopWhen;
     use crate::genome::Seq;
+    use crate::operator::RepairFn;
     use crate::operator::{BitFlip, SinglePoint, Tournament};
 
     fn onemax(g: &Bits) -> f64 {
@@ -448,12 +449,12 @@ mod tests {
     }
 
     #[test]
-    fn repair_hook_repairs_and_reevaluates_seeds() {
-        // Seeds are evaluated at construction, before any hook exists,
-        // so a malformed seed with a fabricated objective must be
-        // repaired and re-evaluated before generation 0 is yielded: the
-        // hook forces bit 0 on, and the fabricated 42.0 may never reach
-        // the best-ever tracking.
+    fn repair_strategy_repairs_and_reevaluates_seeds() {
+        // Seeds are evaluated at construction, before any strategy
+        // exists, so a malformed seed with a fabricated objective must
+        // be repaired and re-evaluated before generation 0 is yielded:
+        // the strategy forces bit 0 on, and the fabricated 42.0 may
+        // never reach the best-ever tracking.
         let malformed = Bits::from_bools(&[false, true, false, false, false, false, false, false]);
         let population = Population::new(vec![
             Individual::new(malformed, 42.0),
@@ -464,7 +465,10 @@ mod tests {
             onemax as fn(&Bits) -> f64,
             StdRng::seed_from_u64(31),
         )
-        .repair(|g: &mut Bits| g.set(0, true))
+        .repair(RepairFn::new(|mut g: Bits| {
+            g.set(0, true);
+            g
+        }))
         .max_generations(2);
 
         let gen0 = ev.next().expect("gen 0");
@@ -489,9 +493,9 @@ mod tests {
     }
 
     #[test]
-    fn seeds_are_trusted_without_a_repair_hook() {
-        // Contract: without a configured hook the engine never touches
-        // the seed population; its validity is the caller's.
+    fn seeds_are_trusted_without_a_repair_strategy() {
+        // Contract: without a configured strategy the engine never
+        // touches the seed population; its validity is the caller's.
         let population = Population::new(vec![
             Individual::new(Bits::from_bools(&[false; 8]), 42.0),
             Individual::new(Bits::from_bools(&[true; 8]), 8.0),
@@ -673,18 +677,15 @@ mod tests {
     }
 
     #[test]
-    fn repair_hook_constrains_bred_offspring() {
+    fn repair_strategy_constrains_bred_offspring() {
         // Bit 0 is "forbidden": fitness penalises it heavily, and the
-        // repair hook clears it on every bred genome, so no generation
-        // may ever see a penalised best.
+        // repair strategy clears it on every bred genome, so no
+        // generation may ever see a penalised best.
         let fitness = |g: &Bits| g.count_ones() as f64 - if g.genes()[0] { 1000.0 } else { 0.0 };
-        let clear_bit0 = |g: &mut Bits| {
-            if g.genes()[0] {
-                let mut genes = g.genes().to_vec();
-                genes[0] = false;
-                *g = Bits::from_bools(&genes);
-            }
-        };
+        let clear_bit0 = RepairFn::new(|mut g: Bits| {
+            g.set(0, false);
+            g
+        });
         let rng = StdRng::seed_from_u64(31);
         let result = Evolver::random(16, |rng| Bits::random(8, rng), fitness, rng)
             .cross(SinglePoint)
@@ -704,14 +705,13 @@ mod tests {
     }
 
     #[test]
-    fn repair_hook_applies_without_crossover() {
+    fn repair_strategy_applies_without_crossover() {
         // Mutated clones go through the same repair path.
         let fitness = |g: &Bits| g.count_ones() as f64 - if g.genes()[0] { 1000.0 } else { 0.0 };
-        let clear_bit0 = |g: &mut Bits| {
-            let mut genes = g.genes().to_vec();
-            genes[0] = false;
-            *g = Bits::from_bools(&genes);
-        };
+        let clear_bit0 = RepairFn::new(|mut g: Bits| {
+            g.set(0, false);
+            g
+        });
         let rng = StdRng::seed_from_u64(32);
         let result = Evolver::random(16, |rng| Bits::random(8, rng), fitness, rng)
             .mutate(BitFlip)

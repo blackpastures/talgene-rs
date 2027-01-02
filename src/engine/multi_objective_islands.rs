@@ -366,7 +366,7 @@ where
     /// Advance every island by one generation, migrating when due, and
     /// return the merged generation.
     fn step(&mut self) -> MultiObjectiveGeneration<G> {
-        // The seed repair pass (if a hook is configured) must run before
+        // The seed repair pass (if a strategy is configured) must run before
         // generation 0 is merged and before the first breeding step, so
         // malformed seeds never reach the merged population.
         for ev in &mut self.evolvers {
@@ -450,7 +450,7 @@ where
     /// Advance every island by one generation in parallel (rayon),
     /// migrating when due, and return the merged generation.
     fn step(&mut self) -> MultiObjectiveGeneration<G> {
-        // The seed repair pass (if a hook is configured) must run before
+        // The seed repair pass (if a strategy is configured) must run before
         // generation 0 is merged and before the first breeding step, so
         // malformed seeds never reach the merged population.
         for ev in &mut self.evolvers {
@@ -531,7 +531,7 @@ mod tests {
     use super::*;
     use crate::encoding::Bits;
     use crate::engine::{Clockwise, MaxEvaluations, RandomAssignment};
-    use crate::operator::{BitFlip, ParetoTournament, SinglePoint};
+    use crate::operator::{BitFlip, ParetoTournament, RepairFn, SinglePoint};
     use crate::pareto::pareto_front_of;
 
     /// Two conflicting objectives: reward set bits and reward zero bits.
@@ -686,7 +686,12 @@ mod tests {
             onemax_padded,
             StdRng::seed_from_u64(26),
         )
-        .configure(|ev| ev.repair(|g: &mut Bits| g.set(0, true)))
+        .configure(|ev| {
+            ev.repair(RepairFn::new(|mut g: Bits| {
+                g.set(0, true);
+                g
+            }))
+        })
         .max_generations(2);
         for generation in &mut islands {
             assert!(
