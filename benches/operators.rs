@@ -236,6 +236,24 @@ fn bench_pareto(c: &mut Criterion) {
             });
         });
     }
+    // front_ranks always pays the full O(n^2) pair scan (the sweep covers
+    // front 0 only), so benchmark the two extremes of the hierarchy: one
+    // flat front, where most pairs conflict and the dominance check exits
+    // after two comparisons, and one chain, where every check walks both
+    // objectives.
+    let chain: Vec<Vec<f64>> = (0..128)
+        .map(|i| vec![f64::from(127 - i), f64::from(127 - i)])
+        .collect();
+    for n in [32, 128] {
+        let objectives: Vec<Vec<f64>> = all_on_front[..n].to_vec();
+        group.bench_function(format!("front_ranks_2obj_n{n}"), |b| {
+            b.iter(|| black_box(talgene::pareto::front_ranks(black_box(&objectives))));
+        });
+        let chain_points: Vec<Vec<f64>> = chain[..n].to_vec();
+        group.bench_function(format!("front_ranks_chain_n{n}"), |b| {
+            b.iter(|| black_box(talgene::pareto::front_ranks(black_box(&chain_points))));
+        });
+    }
     group.finish();
 
     let population = vector_population(64, 32);
