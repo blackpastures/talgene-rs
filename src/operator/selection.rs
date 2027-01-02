@@ -32,18 +32,21 @@
 //! - [`Neighborhood`]: fittest of a geometric neighbourhood of a random
 //!   individual, for local exploitation and cluster diversity.
 //!
-//! Two built-ins rank vector objectives (`Vec<f64>`) by dominance
+//! Three built-ins rank vector objectives (`Vec<f64>`) by dominance
 //! instead of a scalar fitness:
 //!
 //! - [`ParetoTournament`]: `size` random contenders, a random one of
 //!   those on the contestants' Pareto front.
+//! - [`DominanceTournament`]: two contenders, the dominated one loses;
+//!   mutually non-dominated contenders draw a random winner (the NSGA-II
+//!   binary tournament).
 //! - [`ParetoFrontSelection`]: uniform pick among the population's Pareto front.
 
 use rand::Rng;
 
 use crate::genome::{Genome, Seq};
 use crate::individual::Population;
-use crate::pareto::{pareto_front_indices_refs, pareto_front_of};
+use crate::pareto::{dominates, pareto_front_indices_refs, pareto_front_of};
 use crate::sampling::sample_indices;
 
 /// Chooses one parent individual from a population.
@@ -56,8 +59,8 @@ use crate::sampling::sample_indices;
 /// `Box<dyn Select<G, R> + Send + Sync>`.
 ///
 /// The objective type `O` defaults to `f64` (the scalar case). The
-/// multi-objective built-ins [`ParetoTournament`] and [`ParetoFrontSelection`]
-/// implement `Select<G, R, Vec<f64>>`.
+/// multi-objective built-ins [`ParetoTournament`], [`DominanceTournament`]
+/// and [`ParetoFrontSelection`] implement `Select<G, R, Vec<f64>>`.
 pub trait Select<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
     /// Select one individual from `population`.
     ///
@@ -725,6 +728,72 @@ impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for ParetoTournament {
     }
 }
 
+/// Binary dominance tournament: two random contenders, the dominated
+/// one loses.
+///
+/// This is the NSGA-II binary tournament, the multi-objective analogue
+/// of [`Tournament`](crate::operator::Tournament): selection pressure
+/// comes from repeated binary draws rather than from the number of
+/// contenders, and the cost per draw stays at two dominance checks
+/// because mutually non-dominated contenders settle with a single coin
+/// toss instead of a front scan. Use [`ParetoTournament`] when a larger
+/// front scan should drive the pressure.
+///
+/// A population of one degenerates to that single pick. Vectors carrying
+/// NaN dominate nothing and are dominated by nothing (see
+/// [`dominates`](crate::pareto::dominates)), so pairings involving them
+/// always go to the coin toss.
+///
+/// ```
+/// use talgene::prelude::*;
+/// use rand::rngs::StdRng;
+/// use rand::SeedableRng;
+///
+/// let mut rng = StdRng::seed_from_u64(7);
+/// // Maximization on both objectives: [3, 1] and [2, 2] are mutually
+/// // non-dominated, [1, 1] is dominated by both.
+/// let pop = Population::new(vec![
+///     Individual::new(Bits::from_bools(&[true, false]), vec![3.0, 1.0]),
+///     Individual::new(Bits::from_bools(&[true, true]), vec![2.0, 2.0]),
+///     Individual::new(Bits::from_bools(&[false, false]), vec![1.0, 1.0]),
+/// ]);
+/// // The dominated individual loses every pairing it enters, so it is
+/// // never picked.
+/// let sel = DominanceTournament;
+/// for _ in 0..32 {
+///     assert_ne!(sel.select(&pop, &mut rng), 2);
+/// }
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DominanceTournament;
+
+impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for DominanceTournament {
+    fn select(&self, population: &Population<G, Vec<f64>>, rng: &mut R) -> usize {
+        let individuals = population.individuals();
+        // Two distinct contenders per draw; a population of one has only
+        // that single pick.
+        let len = individuals.len();
+        let contestants = sample_indices(rng, len, 2.min(len));
+        if contestants.len() < 2 {
+            return contestants[0];
+        }
+        let (a, b) = (contestants[0], contestants[1]);
+        let (obj_a, obj_b) = (
+            individuals[a].objective().as_slice(),
+            individuals[b].objective().as_slice(),
+        );
+        if dominates(obj_a, obj_b) {
+            a
+        } else if dominates(obj_b, obj_a) {
+            b
+        } else {
+            // Mutually non-dominated (identical vectors and NaN-carrying
+            // vectors included): one coin toss decides.
+            if rng.random::<bool>() { a } else { b }
+        }
+    }
+}
+
 /// Uniform selection from the population's Pareto front.
 ///
 /// Picks uniformly among the individuals on the current front. When every
@@ -1137,6 +1206,146 @@ mod tests {
     #[should_panic(expected = "at least 1")]
     fn pareto_tournament_zero_panics() {
         let _ = ParetoTournament::new(0);
+    }
+
+    #[test]
+    fn dominance_tournament_never_picks_the_dominated() {
+        // Index 4 ([0.5, 0.5]) is dominated by every other individual, so
+        // it loses every pairing it enters and is never picked.
+        let pop = mixed_pop();
+        let mut rng = StdRng::seed_from_u64(5);
+        let sel = DominanceTournament;
+        for _ in 0..64 {
+            assert_ne!(sel.select(&pop, &mut rng), 4);
+        }
+    }
+
+    #[test]
+    fn dominance_tournament_picks_the_dominator_of_two() {
+        // A population of two: the dominator wins every draw, no coin
+        // toss involved.
+        let pop = Population::new(vec![
+            Individual::new(Bits::from_bools(&[true, true]), vec![2.0, 2.0]),
+            Individual::new(Bits::from_bools(&[true, false]), vec![1.0, 1.0]),
+        ]);
+        let mut rng = StdRng::seed_from_u64(6);
+        let sel = DominanceTournament;
+        for _ in 0..16 {
+            assert_eq!(sel.select(&pop, &mut rng), 0);
+        }
+    }
+
+    #[test]
+    fn dominance_tournament_ties_break_both_ways() {
+        // Two mutually non-dominated contenders: the coin toss must reach
+        // both sides over enough draws.
+        let pop = Population::new(vec![
+            Individual::new(Bits::from_bools(&[true, false]), vec![3.0, 1.0]),
+            Individual::new(Bits::from_bools(&[true, true]), vec![1.0, 3.0]),
+        ]);
+        let mut rng = StdRng::seed_from_u64(7);
+        let sel = DominanceTournament;
+        let mut saw_zero = false;
+        let mut saw_one = false;
+        for _ in 0..64 {
+            match sel.select(&pop, &mut rng) {
+                0 => saw_zero = true,
+                _ => saw_one = true,
+            }
+        }
+        assert!(saw_zero && saw_one, "the coin toss must reach both sides");
+    }
+
+    #[test]
+    fn dominance_tournament_single_individual_returns_it() {
+        // A population of one has only that pick available.
+        let pop = Population::new(vec![Individual::new(Bits::new(0), vec![1.0, 1.0])]);
+        let mut rng = StdRng::seed_from_u64(8);
+        assert_eq!(DominanceTournament.select(&pop, &mut rng), 0);
+    }
+
+    #[test]
+    fn dominance_tournament_is_deterministic() {
+        // Seeded runs reproduce exactly: same seed, same pick sequence.
+        let pop = mixed_pop();
+        let mut a = StdRng::seed_from_u64(9);
+        let mut b = StdRng::seed_from_u64(9);
+        for _ in 0..32 {
+            assert_eq!(
+                DominanceTournament.select(&pop, &mut a),
+                DominanceTournament.select(&pop, &mut b)
+            );
+        }
+    }
+
+    #[test]
+    fn dominance_tournament_nan_vectors_go_to_the_coin() {
+        // A NaN vector dominates nothing and is dominated by nothing, so
+        // the pairing always goes to the coin toss and both indices are
+        // reachable.
+        let pop = Population::new(vec![
+            Individual::new(Bits::new(0), vec![f64::NAN, 1.0]),
+            Individual::new(Bits::new(1), vec![1.0, 1.0]),
+        ]);
+        let mut rng = StdRng::seed_from_u64(10);
+        let sel = DominanceTournament;
+        let mut saw_zero = false;
+        let mut saw_one = false;
+        for _ in 0..64 {
+            match sel.select(&pop, &mut rng) {
+                0 => saw_zero = true,
+                _ => saw_one = true,
+            }
+        }
+        assert!(saw_zero && saw_one);
+    }
+
+    /// Over random populations, the tournament must never pick an
+    /// individual dominated by every other one (it loses every pairing),
+    /// and must reach every individual that is not: pair it with the one
+    /// that fails to dominate it and it wins that pairing with
+    /// probability at least one half. The fixed seed makes the reach
+    /// budget deterministic.
+    #[test]
+    fn dominance_tournament_reaches_every_potential_winner() {
+        let mut rng = StdRng::seed_from_u64(11);
+        let pool = [0.0, 1.0, 2.0, 3.0];
+        for _ in 0..100 {
+            let n = rng.random_range(2..=5);
+            let objectives: Vec<Vec<f64>> = (0..n)
+                .map(|_| {
+                    (0..2)
+                        .map(|_| pool[rng.random_range(0..pool.len())])
+                        .collect()
+                })
+                .collect();
+            let pop = Population::new(
+                objectives
+                    .iter()
+                    .enumerate()
+                    .map(|(i, o)| Individual::new(Bits::from_bools(&[i % 2 == 0]), o.clone()))
+                    .collect(),
+            );
+            // Universally dominated: dominated by every other individual.
+            let universally_dominated: Vec<bool> = (0..n)
+                .map(|i| (0..n).all(|j| j == i || dominates(&objectives[j], &objectives[i])))
+                .collect();
+            let mut seen = vec![false; n];
+            for _ in 0..2000 {
+                let picked = DominanceTournament.select(&pop, &mut rng);
+                assert!(
+                    !universally_dominated[picked],
+                    "picked universally dominated individual {picked}"
+                );
+                seen[picked] = true;
+            }
+            for (i, &dominated) in universally_dominated.iter().enumerate() {
+                assert!(
+                    dominated || seen[i],
+                    "pickable individual {i} was never reached: {objectives:?}"
+                );
+            }
+        }
     }
 
     #[test]

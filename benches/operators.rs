@@ -296,6 +296,21 @@ fn bench_pareto(c: &mut Criterion) {
             black_box(sum)
         });
     });
+    // The NSGA-II binary tournament: two dominance checks per draw, the
+    // cheapest multi-objective selection path. The random vector
+    // population carries plenty of ties, so the coin-toss path is
+    // exercised alongside the dominance checks.
+    c.bench_function("selection/dominance_tournament_pop64", |b| {
+        b.iter(|| {
+            let mut rng = StdRng::seed_from_u64(11);
+            let mut sum = 0.0f64;
+            for _ in 0..OPS {
+                let chosen = DominanceTournament.select(black_box(&population), &mut rng);
+                sum += population.individuals()[chosen].objective()[0];
+            }
+            black_box(sum)
+        });
+    });
     c.bench_function("selection/pareto_front_pop64", |b| {
         b.iter(|| {
             let mut rng = StdRng::seed_from_u64(11);
