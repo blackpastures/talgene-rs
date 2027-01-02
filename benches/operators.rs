@@ -281,6 +281,15 @@ fn bench_pareto(c: &mut Criterion) {
             ))
         });
     });
+    // Crowding distance sorts each objective (Theta(n log n) per
+    // objective): the flat front is the worst case for the spacing
+    // passes, every point stays in play.
+    for n in [32, 128] {
+        let objectives: Vec<Vec<f64>> = all_on_front[..n].to_vec();
+        group.bench_function(format!("crowding_2obj_n{n}"), |b| {
+            b.iter(|| black_box(talgene::pareto::crowding_distance(black_box(&objectives))));
+        });
+    }
     group.finish();
 
     let population = vector_population(64, 32);

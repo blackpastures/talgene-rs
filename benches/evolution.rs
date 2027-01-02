@@ -132,6 +132,27 @@ fn bench_multiobjective(c: &mut Criterion) {
             black_box(result.front().len())
         });
     });
+    // The NSGA-II configuration: binary dominance tournament for
+    // selection, crowding survival for the environmental step. The
+    // survival cost (front ranks plus within-front crowding over the
+    // doubled pool) rides along here.
+    c.bench_function("multiobjective_16bit_pop64_nsga2", |b| {
+        b.iter(|| {
+            let result = MultiObjectiveEvolver::random(
+                64,
+                |rng| Bits::random(16, rng),
+                black_box(&objectives),
+                StdRng::seed_from_u64(7),
+            )
+            .select(DominanceTournament)
+            .cross(SinglePoint)
+            .mutate(BitFlip)
+            .survive(CrowdingSurvival)
+            .max_generations(60)
+            .run();
+            black_box(result.front().len())
+        });
+    });
 }
 
 /// Steady-state engine on the same `OneMax` shape: one breeding event per
