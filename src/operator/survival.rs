@@ -42,8 +42,8 @@
 //! other operators it is a stateless value; the engine asks
 //! [`Survive::offspring_quota`] how many children to breed and then calls
 //! [`Survive::survive`] to assemble the next population. Custom policies
-//! are just implementations of [`Survive`] for the objective type they
-//! target.
+//! are implementations of [`Survive`] for the objective type they target,
+//! or [`SurviveFn`] for a closure-based policy.
 
 use rand::Rng;
 
@@ -90,6 +90,109 @@ pub trait Survive<G: Genome, R: Rng, O = f64>: std::fmt::Debug + Send + Sync {
         size: usize,
         rng: &mut R,
     ) -> Population<G, O>;
+}
+
+/// A [`Survive`] operator backed by a closure.
+///
+/// [`SurviveFn::new`] adapts any closure that is `Send + Sync` into a
+/// survival: the closure receives the parents, the freshly evaluated
+/// offspring, the target population size and the run's RNG, and returns
+/// the next population. [`SurviveFn::with_quota`] additionally overrides
+/// [`Survive::offspring_quota`], reserving carry-over slots like
+/// [`FitnessSurvival`] does; a quota at or above the population size
+/// carries the whole population over, as there. The objective type
+/// follows [`Survive`]'s and defaults to `f64`. The closure carries no
+/// `Debug` bound (closures implement neither `Debug` nor most other
+/// traits), so [`Debug`](std::fmt::Debug) prints a fixed label instead.
+///
+/// ```
+/// use talgene::prelude::*;
+/// use rand::rngs::StdRng;
+/// use rand::SeedableRng;
+///
+/// let mut rng = StdRng::seed_from_u64(0);
+/// let parents = Population::new(vec![
+///     Individual::new(Bits::from_bools(&[true, false]), 3.0),
+///     Individual::new(Bits::from_bools(&[false, true]), 2.0),
+/// ]);
+/// let offspring = vec![
+///     Individual::new(Bits::from_bools(&[false, false]), 4.0),
+///     Individual::new(Bits::from_bools(&[true, true]), 0.5),
+/// ];
+///
+/// // Generational replacement: keep the fittest of parents and
+/// // offspring pooled together.
+/// let best_of_pool = SurviveFn::new(
+///     |parents: &Population<Bits>,
+///      mut offspring: Vec<Individual<Bits>>,
+///      size: usize,
+///      _: &mut StdRng| {
+///         let mut pool: Vec<Individual<Bits>> = parents.individuals().to_vec();
+///         pool.append(&mut offspring);
+///         pool.sort_by(|a, b| b.objective().total_cmp(a.objective()));
+///         pool.truncate(size);
+///         Population::new(pool)
+///     },
+/// );
+/// let next = best_of_pool.survive(&parents, offspring, 3, &mut rng);
+/// assert_eq!(next.len(), 3);
+/// assert_eq!(*next.fittest().objective(), 4.0);
+/// ```
+pub struct SurviveFn<F> {
+    f: F,
+    quota: Option<usize>,
+}
+
+impl<F> SurviveFn<F> {
+    /// Wrap `f` as a survival that breeds a full generation
+    /// (the default [`Survive::offspring_quota`]).
+    #[must_use]
+    pub fn new(f: F) -> Self {
+        Self { f, quota: None }
+    }
+
+    /// Wrap `f` as a survival that reserves `quota` carry-over slots,
+    /// as [`Survive::offspring_quota`]; the rest are bred. A quota at or
+    /// above the population size carries the whole population over,
+    /// as [`FitnessSurvival::new`] does.
+    #[must_use]
+    pub fn with_quota(f: F, quota: usize) -> Self {
+        Self {
+            f,
+            quota: Some(quota),
+        }
+    }
+}
+
+impl<F, G, O, R> Survive<G, R, O> for SurviveFn<F>
+where
+    G: Genome,
+    R: Rng,
+    F: Fn(&Population<G, O>, Vec<Individual<G, O>>, usize, &mut R) -> Population<G, O>
+        + Send
+        + Sync,
+{
+    fn offspring_quota(&self, size: usize) -> usize {
+        self.quota.unwrap_or(size).min(size)
+    }
+
+    fn survive(
+        &self,
+        parents: &Population<G, O>,
+        offspring: Vec<Individual<G, O>>,
+        size: usize,
+        rng: &mut R,
+    ) -> Population<G, O> {
+        (self.f)(parents, offspring, size, rng)
+    }
+}
+
+// Manual impl: the derive would add an `F: Debug` bound that closures
+// never satisfy (the `RepairFn` lesson).
+impl<F> std::fmt::Debug for SurviveFn<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SurviveFn(<closure>)")
+    }
 }
 
 /// Scalar survival: carry over the `elite_count` fittest parents unchanged,
@@ -490,5 +593,52 @@ mod tests {
                 .collect()
         };
         assert_eq!(run(14), run(14));
+    }
+
+    #[test]
+    fn survive_fn_delegates_to_the_closure() {
+        let mut rng = StdRng::seed_from_u64(1);
+        let parents = pop(&[1.0, 2.0]);
+        let offspring = vec![Individual::new(Bits::from_bools(&[true, true]), 3.0)];
+        // Keep the parents, drop the offspring.
+        let keep_parents = SurviveFn::new(
+            |parents: &Population<Bits>, _: Vec<Individual<Bits>>, size: usize, _: &mut StdRng| {
+                Population::new(parents.individuals().iter().take(size).cloned().collect())
+            },
+        );
+        let next = keep_parents.survive(&parents, offspring, 2, &mut rng);
+        assert_eq!(next.len(), 2);
+        let got: Vec<f64> = next.individuals().iter().map(|i| *i.objective()).collect();
+        assert_eq!(got, vec![1.0, 2.0]);
+    }
+
+    #[test]
+    fn survive_fn_quota_defaults_and_overrides() {
+        // The closure captures nothing, so it is `Copy` and reusable.
+        let passthrough = |_: &Population<Bits>,
+                           o: Vec<Individual<Bits>>,
+                           _: usize,
+                           _: &mut StdRng| { Population::new(o) };
+        // Default quota: breed a full generation.
+        let full = SurviveFn::new(passthrough);
+        assert_eq!(Survive::offspring_quota(&full, 4), 4);
+        // `with_quota` overrides it; a quota above the population size
+        // carries the whole population over, as `FitnessSurvival` does.
+        let elite = SurviveFn::with_quota(passthrough, 1);
+        assert_eq!(Survive::offspring_quota(&elite, 4), 1);
+        assert_eq!(
+            Survive::offspring_quota(&SurviveFn::with_quota(passthrough, 9), 4),
+            4
+        );
+    }
+
+    #[test]
+    fn survive_fn_debug_is_printable_without_a_closure_bound() {
+        let s = SurviveFn::new(
+            |_: &Population<Bits>, o: Vec<Individual<Bits>>, _: usize, _: &mut StdRng| {
+                Population::new(o)
+            },
+        );
+        assert!(format!("{s:?}").contains("SurviveFn"));
     }
 }

@@ -60,6 +60,75 @@ pub trait Select<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
     fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O>;
 }
 
+/// A [`Select`] operator backed by a closure.
+///
+/// [`SelectFn::new`] adapts any closure that is `Send + Sync` into a
+/// selector: the closure receives the population and the run's RNG and
+/// returns the index of the individual to pick, so it may choose by
+/// fitness, by a random draw, or by any rule the caller writes. The
+/// objective type follows [`Select`]'s and defaults to `f64`; a closure
+/// over `Population<G, Vec<f64>>` serves the multi-objective track.
+///
+/// The closure returns an index rather than a reference: the
+/// higher-ranked trait bound a reference-returning closure needs is
+/// never satisfied by a closure built without an explicit type
+/// ascription, so the index shape is the only one an adapter can carry.
+/// Returning an out-of-range index panics (the standard slice-index
+/// panic). The closure carries no `Debug` bound (closures implement
+/// neither `Debug` nor most other traits), so [`Debug`](std::fmt::Debug)
+/// prints a fixed label instead.
+///
+/// ```
+/// use talgene::prelude::*;
+/// use rand::rngs::StdRng;
+/// use rand::SeedableRng;
+///
+/// // Always take the first individual.
+/// let first = SelectFn::new(|p: &Population<Bits>, _: &mut StdRng| 0);
+/// let mut rng = StdRng::seed_from_u64(0);
+/// let pop = Population::random(
+///     8,
+///     |rng| Bits::random(6, rng),
+///     &|g: &Bits| g.count_ones() as f64,
+///     &mut rng,
+/// );
+/// assert_eq!(
+///     first.select(&pop, &mut rng).genome(),
+///     pop.individuals()[0].genome()
+/// );
+/// ```
+pub struct SelectFn<F> {
+    f: F,
+}
+
+impl<F> SelectFn<F> {
+    /// Wrap `f` as a selection operator.
+    #[must_use]
+    pub fn new(f: F) -> Self {
+        Self { f }
+    }
+}
+
+impl<F, G, O, R> Select<G, R, O> for SelectFn<F>
+where
+    G: Genome,
+    R: Rng,
+    F: Fn(&Population<G, O>, &mut R) -> usize + Send + Sync,
+{
+    fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O> {
+        let idx = (self.f)(population, rng);
+        &population.individuals()[idx]
+    }
+}
+
+// Manual impl: the derive would add an `F: Debug` bound that closures
+// never satisfy (the `RepairFn` lesson).
+impl<F> std::fmt::Debug for SelectFn<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SelectFn(<closure>)")
+    }
+}
+
 /// Uniform random selection.
 ///
 /// The draw ignores objectives, so `Random` implements both the scalar
@@ -1067,5 +1136,26 @@ mod tests {
     #[should_panic(expected = "at least 1")]
     fn pareto_tournament_zero_panics() {
         let _ = ParetoTournament::new(0);
+    }
+
+    #[test]
+    fn select_fn_picks_by_index() {
+        let pop = pop_with_fitness(&[1.0, 9.0, 2.0]);
+        let mut rng = StdRng::seed_from_u64(1);
+        // Pick the fittest by index; the closure reads the population.
+        let fittest = SelectFn::new(|p: &Population<Bits>, _: &mut StdRng| {
+            p.individuals()
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.objective().total_cmp(b.1.objective()))
+                .map_or(0, |(idx, _)| idx)
+        });
+        assert_eq!(*fittest.select(&pop, &mut rng).objective(), 9.0);
+    }
+
+    #[test]
+    fn select_fn_debug_is_printable_without_a_closure_bound() {
+        let sel = SelectFn::new(|_: &Population<Bits>, _: &mut StdRng| 0);
+        assert!(format!("{sel:?}").contains("SelectFn"));
     }
 }

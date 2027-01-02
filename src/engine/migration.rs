@@ -1,5 +1,6 @@
 //! Migration machinery for the island model: the [`Migrate`] trait, the
-//! built-in topologies and [`MetaMigration`].
+//! built-in topologies, [`MetaMigration`] and [`MigrateFn`], a closure
+//! adapter.
 //!
 //! # Design notes
 //!
@@ -72,6 +73,88 @@ pub trait Migrate<G: Genome, R: Rng, O = f64>: fmt::Debug + Send + Sync {
         islands: &mut [IslandView<'_, G, O>],
         rng: &mut R,
     );
+}
+
+/// A [`Migrate`] policy backed by a closure.
+///
+/// [`MigrateFn::new`] adapts any closure that is `Send + Sync` into a
+/// policy; the closure takes the donors, the mutable island views and
+/// the run's RNG, and decides who receives what and where the immigrant
+/// lands (via [`IslandView::population_mut`] and
+/// [`Population::replace`]). The objective type follows [`Migrate`]'s
+/// and defaults to `f64`. The closure carries no `Debug` bound
+/// (closures implement neither `Debug` nor most other traits), so
+/// [`Debug`](std::fmt::Debug) prints a fixed label instead.
+///
+/// ```
+/// use std::sync::Arc;
+/// use std::sync::atomic::{AtomicUsize, Ordering};
+///
+/// use talgene::prelude::*;
+/// use rand::rngs::StdRng;
+/// use rand::SeedableRng;
+///
+/// let fitness = |g: &Bits| g.count_ones() as f64;
+/// // Ring-style policy: every island receives its right neighbour's
+/// // donor, replacing its own worst member.
+/// let rounds = Arc::new(AtomicUsize::new(0));
+/// let counter = Arc::clone(&rounds);
+/// let share = MigrateFn::new(
+///     move |donors: &[Individual<Bits>], islands: &mut [IslandView<'_, Bits>], _: &mut StdRng| {
+///         let n = islands.len();
+///         if n >= 2 {
+///             for (i, island) in islands.iter_mut().enumerate() {
+///                 let donor = &donors[(i + 1) % n];
+///                 let idx = island.population().worst_index();
+///                 island.population_mut().replace(idx, donor.clone());
+///             }
+///         }
+///         counter.fetch_add(1, Ordering::Relaxed);
+///     },
+/// );
+/// let result = Islands::new(2, 8, |rng| Bits::random(6, rng), fitness, StdRng::seed_from_u64(1))
+///     .migration(share)
+///     .migration_period(1)
+///     .max_generations(3)
+///     .run();
+/// // One migration round per breeding step: generations 2 and 3.
+/// assert_eq!(rounds.load(Ordering::Relaxed), 2);
+/// assert!(*result.best().objective() >= 0.0);
+/// ```
+pub struct MigrateFn<F> {
+    f: F,
+}
+
+impl<F> MigrateFn<F> {
+    /// Wrap `f` as a migration policy.
+    #[must_use]
+    pub fn new(f: F) -> Self {
+        Self { f }
+    }
+}
+
+impl<F, G, O, R> Migrate<G, R, O> for MigrateFn<F>
+where
+    G: Genome,
+    R: Rng,
+    F: for<'a> Fn(&[Individual<G, O>], &mut [IslandView<'a, G, O>], &mut R) + Send + Sync,
+{
+    fn migrate(
+        &self,
+        donors: &[Individual<G, O>],
+        islands: &mut [IslandView<'_, G, O>],
+        rng: &mut R,
+    ) {
+        (self.f)(donors, islands, rng);
+    }
+}
+
+// Manual impl: the derive would add an `F: Debug` bound that closures
+// never satisfy (the `RepairFn` lesson).
+impl<F> fmt::Debug for MigrateFn<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("MigrateFn(<closure>)")
+    }
 }
 
 /// Clockwise migration: every island receives the donor of its
@@ -930,5 +1013,37 @@ mod tests {
                 .iter()
                 .any(|i| i.objective() == &vec![2.0, 2.0])
         );
+    }
+
+    #[test]
+    fn migrate_fn_runs_the_closure() {
+        let mut rng = StdRng::seed_from_u64(1);
+        let mut pops = vec![pop(&[1.0, 0.5]), pop(&[2.0])];
+        let ds = donors(&pops); // 1.0 (island 0), 2.0 (island 1)
+        // Ring policy: every island receives its right neighbour's donor.
+        let share = MigrateFn::new(
+            |donors: &[Individual<Bits>], islands: &mut [IslandView<'_, Bits>], _: &mut StdRng| {
+                let n = islands.len();
+                if n >= 2 {
+                    for (i, island) in islands.iter_mut().enumerate() {
+                        let donor = &donors[(i + 1) % n];
+                        let idx = island.population().worst_index();
+                        island.population_mut().replace(idx, donor.clone());
+                    }
+                }
+            },
+        );
+        share.migrate(&ds, &mut views(&mut pops), &mut rng);
+        // Island 0 receives donor 1 (2.0), island 1 receives donor 0 (1.0).
+        assert!(pops[0].individuals().iter().any(|i| *i.objective() == 2.0));
+        assert!(pops[1].individuals().iter().any(|i| *i.objective() == 1.0));
+    }
+
+    #[test]
+    fn migrate_fn_debug_is_printable_without_a_closure_bound() {
+        let m = MigrateFn::new(
+            |_: &[Individual<Bits>], _: &mut [IslandView<'_, Bits>], _: &mut StdRng| {},
+        );
+        assert!(format!("{m:?}").contains("MigrateFn"));
     }
 }

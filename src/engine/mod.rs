@@ -72,8 +72,8 @@ pub use evolver::Evolver;
 pub use generation::{Generation, MultiObjectiveGeneration};
 pub use islands::Islands;
 pub use migration::{
-    Clockwise, FullyConnected, Hypercube, IslandView, MetaMigration, Migrate, RandomAssignment,
-    RandomGraph, Star,
+    Clockwise, FullyConnected, Hypercube, IslandView, MetaMigration, Migrate, MigrateFn,
+    RandomAssignment, RandomGraph, Star,
 };
 pub use multi_objective::MultiObjectiveEvolver;
 pub use multi_objective_islands::MultiObjectiveIslands;
