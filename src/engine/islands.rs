@@ -195,7 +195,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
     /// use talgene::prelude::*;
     ///
     /// let fitness = |g: &Bits| g.count_ones() as f64;
-    /// // One counter shared by both islands' repair hooks.
+    /// // One counter shared by both islands' repair strategies.
     /// let repairs = Arc::new(AtomicUsize::new(0));
     /// let _result = Islands::new(
     ///     2,
@@ -206,15 +206,16 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
     /// )
     /// .configure(|ev| {
     ///     let repairs = Arc::clone(&repairs);
-    ///     ev.repair(move |g: &mut Bits| {
+    ///     ev.repair(RepairFn::new(move |mut g: Bits| {
     ///         repairs.fetch_add(1, Ordering::Relaxed);
     ///         g.set(0, true);
-    ///     })
+    ///         g
+    ///     }))
     /// })
     /// .max_generations(1)
     /// .run();
-    /// // Generation 0 is not bred, so the hook ran exactly on the seed
-    /// // population: 2 islands times 8 seeds.
+    /// // Generation 0 is not bred, so the strategy ran exactly on the
+    /// // seed population: 2 islands times 8 seeds.
     /// assert_eq!(repairs.load(Ordering::Relaxed), 16);
     /// ```
     #[must_use]
@@ -385,7 +386,7 @@ where
     /// Advance every island by one generation, migrating when due, and
     /// return the merged generation.
     fn step(&mut self) -> Generation<G> {
-        // The seed repair pass (if a hook is configured) must run before
+        // The seed repair pass (if a strategy is configured) must run before
         // generation 0 is merged and before the first breeding step, so
         // malformed seeds never reach the merged population or the
         // best-ever tracking.
@@ -453,7 +454,7 @@ where
     /// Advance every island by one generation in parallel (rayon),
     /// migrating when due, and return the merged generation.
     fn step(&mut self) -> Generation<G> {
-        // The seed repair pass (if a hook is configured) must run before
+        // The seed repair pass (if a strategy is configured) must run before
         // generation 0 is merged and before the first breeding step, so
         // malformed seeds never reach the merged population or the
         // best-ever tracking.
@@ -522,7 +523,7 @@ mod tests {
     use super::*;
     use crate::encoding::Bits;
     use crate::engine::{Clockwise, RandomAssignment};
-    use crate::operator::{BitFlip, FitnessSurvival, SinglePoint, Tournament};
+    use crate::operator::{BitFlip, FitnessSurvival, RepairFn, SinglePoint, Tournament};
 
     fn onemax(g: &Bits) -> f64 {
         g.count_ones() as f64
@@ -642,7 +643,12 @@ mod tests {
             onemax,
             StdRng::seed_from_u64(26),
         )
-        .configure(|ev| ev.repair(|g: &mut Bits| g.set(0, true)))
+        .configure(|ev| {
+            ev.repair(RepairFn::new(|mut g: Bits| {
+                g.set(0, true);
+                g
+            }))
+        })
         .max_generations(2);
         for generation in &mut islands {
             assert!(

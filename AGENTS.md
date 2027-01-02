@@ -59,8 +59,9 @@ cargo run --example onemax        # CI example smoke test
   (`ParetoTournament`/`ParetoFrontSelection` in `selection.rs`,
   `ParetoSurvival` in `survival.rs`); `meta.rs` holds the
   meta-operators (`MetaSelection`/`MetaCrossover`/`MetaMutation`);
-  `real.rs` holds the shared bounded real-coded helpers; `mod.rs`
-  is the facade.
+  `real.rs` holds the shared bounded real-coded helpers, `repair.rs`
+  the repair strategies (`Repair`, `RepairFn`); `mod.rs` is the
+  facade.
 - `src/engine/`: the drivers and the run types: `core.rs` (the shared
   engine core and the `engine_api!` builder macro), `evolver.rs`
   (`Evolver`), `multi_objective.rs` (`MultiObjectiveEvolver`),
@@ -103,13 +104,15 @@ cargo run --example onemax        # CI example smoke test
   literal `Vec<f64>` type contrast.
 - Trait and operator naming: action traits carry the imperative verb
   of their method (`Select::select`, `Mutate::mutate`, `Cross::cross`,
-  `Survive::survive`, `Migrate::migrate`); the base marker (`Genome`)
-  and the capability traits (`Seq`, `BitGenome`) keep noun names, the
-  genome capability `Repairable` keeps its shipped name; predicate
-  traits (`StopCondition`, `MultiObjectiveStopCondition`) keep noun
-  names, and a predicate trait's query method takes question form
-  (`should_stop`). Concrete operators carry the mechanism's domain
-  term (`Tournament`, `BitFlip`, `Gaussian`); when the bare term alone
+  `Survive::survive`, `Migrate::migrate`, `Repair::repair`); the base
+  marker (`Genome`) and the capability traits (`Seq`, `BitGenome`)
+  keep noun names, the genome capability `Repairable` keeps its
+  shipped name (its engine-side counterpart is the `Repair`
+  operator); predicate traits (`StopCondition`,
+  `MultiObjectiveStopCondition`) keep noun names, and a predicate
+  trait's query method takes question form (`should_stop`). Concrete
+  operators carry the mechanism's domain term (`Tournament`, `BitFlip`,
+  `Gaussian`); when the bare term alone
   is ambiguous, the role's action noun completes the name
   (`MetaSelection`, `MetaMutation`, `MetaCrossover`, `MetaMigration`,
   `FitnessSurvival`, `ParetoSurvival`, `ParetoFrontSelection`). See

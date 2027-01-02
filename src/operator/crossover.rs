@@ -28,7 +28,7 @@
 //! Applied to [`Permutation`](crate::encoding::Permutation) genomes they
 //! generally produce invalid permutations. [`Seq::from_genes`] rebuilds
 //! leniently, so an invalid child is built rather than rejected, and the
-//! engine's repair hook is where validity is restored; the repaired child
+//! engine's repair strategy is where validity is restored; the repaired child
 //! still loses ordering information. For ordering problems use the
 //! permutation-aware operators:
 //! [`OrderCross`], [`PartialMatched`], [`PositionBased`], [`Cycle`] or

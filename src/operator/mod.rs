@@ -1,9 +1,9 @@
-//! Evolution operators: selection, crossover, mutation, survival, and
-//! meta-operators.
+//! Evolution operators: selection, crossover, mutation, survival,
+//! repair, and meta-operators.
 //!
 //! All operators are plain values implementing small traits
-//! ([`Select`], [`Cross`], [`Mutate`], [`Survive`]), so they are
-//! interchangeable and freely composable. The [`Evolver`](crate::Evolver)
+//! ([`Select`], [`Cross`], [`Mutate`], [`Survive`], [`Repair`]), so
+//! they are interchangeable and freely composable. The [`Evolver`](crate::Evolver)
 //! accepts any combination; the meta-operators below bundle several
 //! operators of one kind behind a single random choice.
 //!
@@ -84,6 +84,13 @@
 //! - [`Redraw`]: replaces one random gene with a fresh random value (any
 //!   [`Repairable`](crate::Repairable) genome).
 //!
+//! ## Repair
+//!
+//! A [`Repair`] strategy restores genome invariants after breeding: the
+//! engines apply the configured strategy to every bred offspring (and
+//! once to the seed population) before evaluation. [`RepairFn`] adapts
+//! a plain closure; set a strategy with the engines' `repair` builder.
+//!
 //! ## Survive
 //!
 //! Survive decides how the next generation is formed from the parents and
@@ -151,6 +158,13 @@
 //! composition (a meta-operator or a custom parent loop), wrap it in a
 //! stateful operator that draws its own coin.
 //!
+//! Repair is correctness, not exploration: a [`Repair`] strategy is
+//! never gated by a probability. Where `crossover_rate` and
+//! `mutation_rate` gate their operators, the engine applies the
+//! configured strategy unconditionally to every bred genome (and once
+//! to the seed population). A strategy may draw from the run's RNG;
+//! those draws are part of the seeded stream.
+//!
 //! There is no hidden run state. Generations carry the population plus
 //! best-ever and evaluation counts; any further statistic (population
 //! mean or std fitness, operator fire rates) is computed on demand from
@@ -165,6 +179,7 @@ mod crossover;
 mod meta;
 mod mutation;
 mod real;
+mod repair;
 mod selection;
 mod survival;
 
@@ -174,6 +189,7 @@ pub use crossover::{
 };
 pub use meta::{MetaCrossover, MetaMutation, MetaSelection};
 pub use mutation::{BitFlip, Gaussian, Inversion, Mutate, Polynomial, Redraw, Shuffle, Swap};
+pub use repair::{Repair, RepairFn};
 pub use selection::{
     Boltzmann, ExponentialRank, LinearRank, Neighborhood, ParetoFrontSelection, ParetoTournament,
     Random, Roulette, Select, StochasticUniversal, Tournament, Truncation,

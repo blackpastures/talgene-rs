@@ -56,7 +56,7 @@ use crate::engine::{
 };
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
-use crate::operator::{Cross, Mutate, ParetoSurvival, ParetoTournament, Select, Survive};
+use crate::operator::{Cross, Mutate, ParetoSurvival, ParetoTournament, Repair, Select, Survive};
 use crate::pareto::pareto_front_of;
 
 /// Multi-objective evolution: a fluent builder and an iterator of
@@ -188,7 +188,7 @@ where
     }
 
     /// Crate-internal entry point: run the seed repair pass when a repair
-    /// hook is configured and the seeds have not been repaired yet.
+    /// strategy is configured and the seeds have not been repaired yet.
     /// Idempotent: the one-shot flag makes later calls no-ops.
     pub(crate) fn repair_seeds_if_pending(&mut self) {
         self.core.repair_seeds_if_pending();
@@ -371,7 +371,7 @@ mod tests {
 
     use super::*;
     use crate::encoding::Bits;
-    use crate::operator::{BitFlip, SinglePoint};
+    use crate::operator::{BitFlip, RepairFn, SinglePoint};
 
     /// Two conflicting objectives: reward set bits and reward zero bits.
     fn two_objectives(g: &Bits) -> Vec<f64> {
@@ -539,16 +539,19 @@ mod tests {
     }
 
     #[test]
-    fn repair_hook_constrains_bred_offspring() {
-        // Bit 0 is "forbidden"; the repair hook clears it on every bred genome,
-        // so no front member may carry it.
+    fn repair_strategy_constrains_bred_offspring() {
+        // Bit 0 is "forbidden"; the repair strategy clears it on every
+        // bred genome, so no front member may carry it.
         let objectives = |g: &Bits| {
             vec![
                 g.count_ones() as f64 - if g.get(0) { 1000.0 } else { 0.0 },
                 0.0,
             ]
         };
-        let clear_bit0 = |g: &mut Bits| g.set(0, false);
+        let clear_bit0 = RepairFn::new(|mut g: Bits| {
+            g.set(0, false);
+            g
+        });
         let result = MultiObjectiveEvolver::random(
             16,
             |rng| Bits::random(8, rng),

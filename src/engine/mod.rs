@@ -40,7 +40,7 @@
 //! stagnation counter, vector search tracking a Pareto front with no
 //! total order to rank by. The engines share the breeding mechanics in a
 //! private core (selection, crossover, mutation, survival, evaluation
-//! counting and the repair hook) and a shared builder surface, so both
+//! counting and the repair strategy) and a shared builder surface, so both
 //! accept the same operators and the same rates.
 //!
 //! The split extends to the types a run produces. Scalar iterations yield

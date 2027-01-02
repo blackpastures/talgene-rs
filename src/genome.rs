@@ -119,9 +119,9 @@ pub trait BitGenome: Genome {
 /// mutator: [`random_gene`](Self::random_gene) says what a random gene
 /// is for this genome's domain, and [`repair`](Self::repair) restores
 /// the invariants the redraw may have broken. The engine's
-/// [`Evolver::repair`](crate::engine::Evolver::repair) builder hook is
-/// a separate mechanism for user-defined invariants; it does not
-/// consult this trait.
+/// [`Evolver::repair`](crate::engine::Evolver::repair) builder takes a
+/// [`Repair`](crate::operator::Repair) strategy, a separate mechanism
+/// for run-configured invariants; it does not consult this trait.
 ///
 /// Genomes whose genes are valid in isolation (bits, say) only need
 /// [`random_gene`](Self::random_gene); genomes with structural
