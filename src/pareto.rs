@@ -8,6 +8,7 @@
 //! The utilities rank the multi-objective search of
 //! [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver) and the
 //! Pareto operators: [`ParetoTournament`](crate::operator::ParetoTournament),
+//! [`DominanceTournament`](crate::operator::DominanceTournament),
 //! [`ParetoFrontSelection`](crate::operator::ParetoFrontSelection) and
 //! [`ParetoSurvival`](crate::operator::ParetoSurvival).
 //! [`front_ranks`] extends [`pareto_front_indices`] to the full dominance

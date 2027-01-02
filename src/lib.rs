@@ -175,12 +175,13 @@ pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
 pub use crate::minimize::minimize;
 pub use crate::operator::{
-    Arithmetic, BitFlip, Blend, Boltzmann, Cross, CrossFn, Cycle, ExponentialRank, FitnessSurvival,
-    Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelection,
-    MultiPoint, Mutate, MutateFn, Neighborhood, OrderCross, ParetoFrontSelection, ParetoSurvival,
-    ParetoTournament, PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw,
-    Repair, RepairFn, Roulette, Select, SelectFn, Shuffle, SimulatedBinary, SinglePoint,
-    StochasticUniversal, Survive, SurviveFn, Swap, Tournament, Truncation, Uniform,
+    Arithmetic, BitFlip, Blend, Boltzmann, Cross, CrossFn, Cycle, DominanceTournament,
+    ExponentialRank, FitnessSurvival, Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover,
+    MetaMutation, MetaSelection, MultiPoint, Mutate, MutateFn, Neighborhood, OrderCross,
+    ParetoFrontSelection, ParetoSurvival, ParetoTournament, PartialMatched, Polynomial,
+    PositionBased, PrefixOrder, Random, Redraw, Repair, RepairFn, Roulette, Select, SelectFn,
+    Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survive, SurviveFn, Swap,
+    Tournament, Truncation, Uniform,
 };
 
 /// The common imports for using talgene: `use talgene::prelude::*;`.
@@ -202,13 +203,13 @@ pub mod prelude {
     pub use crate::individual::{Individual, Population};
     pub use crate::minimize::minimize;
     pub use crate::operator::{
-        Arithmetic, BitFlip, Blend, Boltzmann, Cross, CrossFn, Cycle, ExponentialRank,
-        FitnessSurvival, Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation,
-        MetaSelection, MultiPoint, Mutate, MutateFn, Neighborhood, OrderCross,
-        ParetoFrontSelection, ParetoSurvival, ParetoTournament, PartialMatched, Polynomial,
-        PositionBased, PrefixOrder, Random, Redraw, Repair, RepairFn, Roulette, Select, SelectFn,
-        Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survive, SurviveFn, Swap,
-        Tournament, Truncation, Uniform,
+        Arithmetic, BitFlip, Blend, Boltzmann, Cross, CrossFn, Cycle, DominanceTournament,
+        ExponentialRank, FitnessSurvival, Gaussian, HalfUniform, Inversion, LinearRank,
+        MetaCrossover, MetaMutation, MetaSelection, MultiPoint, Mutate, MutateFn, Neighborhood,
+        OrderCross, ParetoFrontSelection, ParetoSurvival, ParetoTournament, PartialMatched,
+        Polynomial, PositionBased, PrefixOrder, Random, Redraw, Repair, RepairFn, Roulette, Select,
+        SelectFn, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survive, SurviveFn,
+        Swap, Tournament, Truncation, Uniform,
     };
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};

@@ -27,11 +27,13 @@
 //! - [`Neighborhood`]: fittest among the geometric nearest neighbours in
 //!   scaled gene space, for local exploitation and cluster diversity.
 //!
-//! Two built-ins rank vector objectives (`Vec<f64>`) by dominance
+//! Three built-ins rank vector objectives (`Vec<f64>`) by dominance
 //! instead of a scalar fitness:
 //!
 //! - [`ParetoTournament`]: `size` random contenders, a random one of
 //!   those on the contestants' Pareto front.
+//! - [`DominanceTournament`]: two contenders, the dominated one loses;
+//!   mutually non-dominated contenders draw a random winner (NSGA-II).
 //! - [`ParetoFrontSelection`]: uniform pick among the population's Pareto front.
 //!
 //! [`Random`] ignores objectives entirely and implements both
@@ -204,7 +206,8 @@ pub use mutation::{
 };
 pub use repair::{Repair, RepairFn};
 pub use selection::{
-    Boltzmann, ExponentialRank, LinearRank, Neighborhood, ParetoFrontSelection, ParetoTournament,
-    Random, Roulette, Select, SelectFn, StochasticUniversal, Tournament, Truncation,
+    Boltzmann, DominanceTournament, ExponentialRank, LinearRank, Neighborhood,
+    ParetoFrontSelection, ParetoTournament, Random, Roulette, Select, SelectFn,
+    StochasticUniversal, Tournament, Truncation,
 };
 pub use survival::{FitnessSurvival, ParetoSurvival, Survive, SurviveFn};
