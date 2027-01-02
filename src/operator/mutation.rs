@@ -288,9 +288,9 @@ impl<G: Seq<Gene = f64>, R: Rng> Mutate<G, R> for Polynomial {
 /// Requires the [`Repairable`] capability so the encoding knows what a
 /// "random gene" is and can restore its invariants: [`Bits`](crate::Bits)
 /// and [`Permutation`](crate::Permutation) implement it out of the box.
-/// For genomes with structural invariants,
-/// [`Repairable::repair`] runs before the offspring is rebuilt, so
-/// the result is always valid. On a permutation the redrawn value
+/// For genomes with structural invariants, the offspring is rebuilt
+/// and [`Repairable::repair`] restores its invariants, so the result
+/// is always valid. On a permutation the redrawn value
 /// necessarily duplicates an existing gene, so repair relocates that gene
 /// too: the child differs from the parent at most at the two affected
 /// positions (and not at all when repair restores the original).
@@ -323,11 +323,10 @@ impl<G: Repairable, R: Rng> Mutate<G, R> for Redraw {
         if !genes.is_empty() {
             let idx = rng.random_range(0..genes.len());
             genes[idx] = genome.random_gene(rng);
-            // Repair before rebuilding: validating constructors
-            // (e.g. Permutation) would otherwise reject the sequence.
-            G::repair(&mut genes);
         }
-        G::from_genes(genes)
+        // Rebuild through the lenient path, then restore invariants:
+        // the redrawn gene may have broken them.
+        G::repair(G::from_genes(genes))
     }
 }
 
@@ -636,7 +635,8 @@ mod tests {
     #[test]
     fn redraw_keeps_permutations_valid() {
         // Regression: the offspring must be repaired before rebuilding,
-        // or Permutation::from_genes would debug_assert on the duplicate.
+        // or the redraw's duplicate would remain and the lenient
+        // `from_genes` would silently build an invalid permutation.
         //
         // A redrawn value always collides with the gene it duplicates,
         // and repair relocates that gene to the only missing slot, so a
