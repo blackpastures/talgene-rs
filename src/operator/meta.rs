@@ -5,7 +5,7 @@
 use rand::Rng;
 
 use crate::genome::{Genome, Seq};
-use crate::individual::{Individual, Population};
+use crate::individual::Population;
 
 use super::{Cross, Mutate, Select};
 
@@ -148,10 +148,8 @@ impl<G: Seq, R: Rng> Mutate<G, R> for MetaMutation<G, R> {
 ///     Box::new(ParetoFrontSelection),
 ///     Box::new(Random),
 /// ]);
-/// let picked = sel.select(&pop, &mut rng);
-/// assert!(
-///     picked.objective() == &vec![1.0, 2.0] || picked.objective() == &vec![2.0, 1.0]
-/// );
+/// let obj = pop.individuals()[sel.select(&pop, &mut rng)].objective();
+/// assert!(obj == &vec![1.0, 2.0] || obj == &vec![2.0, 1.0]);
 /// ```
 pub struct MetaSelection<G: Genome, R: Rng, O = f64> {
     operators: Vec<Box<dyn Select<G, R, O> + Send + Sync>>,
@@ -197,7 +195,7 @@ impl<G: Genome, R: Rng, O> MetaSelection<G, R, O> {
 }
 
 impl<G: Genome, R: Rng, O> Select<G, R, O> for MetaSelection<G, R, O> {
-    fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O> {
+    fn select(&self, population: &Population<G, O>, rng: &mut R) -> usize {
         let idx = rng.random_range(0..self.operators.len());
         self.operators[idx].select(population, rng)
     }
@@ -214,6 +212,7 @@ mod tests {
 
     use super::*;
     use crate::encoding::{Bits, Permutation};
+    use crate::individual::Individual;
     use crate::operator::{
         BitFlip, MultiPoint, OrderCross, ParetoFrontSelection, ParetoTournament, PartialMatched,
         Random, SinglePoint, Swap, Tournament,
@@ -251,7 +250,7 @@ mod tests {
         assert_eq!(sel.len(), 2);
         assert!(!sel.is_empty());
         for _ in 0..20 {
-            let f = *sel.select(&pop, &mut rng).objective();
+            let f = *pop.individuals()[sel.select(&pop, &mut rng)].objective();
             assert!(f == 1.0 || f == 2.0);
         }
     }
@@ -273,10 +272,7 @@ mod tests {
         let x = mk();
         let y = mk();
         for _ in 0..20 {
-            assert_eq!(
-                *x.select(&pop, &mut a).objective(),
-                *y.select(&pop, &mut b).objective()
-            );
+            assert_eq!(x.select(&pop, &mut a), y.select(&pop, &mut b));
         }
     }
 
@@ -301,7 +297,7 @@ mod tests {
         assert_eq!(sel.len(), 2);
         assert!(!sel.is_empty());
         for _ in 0..32 {
-            let obj = sel.select(&pop, &mut rng).objective();
+            let obj = pop.individuals()[sel.select(&pop, &mut rng)].objective();
             assert!(
                 obj == &vec![2.0, 1.0] || obj == &vec![1.0, 2.0],
                 "picked {obj:?} must be a front member"
@@ -332,7 +328,7 @@ mod tests {
         ]);
         let mut saw_dominated = false;
         for _ in 0..64 {
-            let obj = sel.select(&pop, &mut rng).objective();
+            let obj = pop.individuals()[sel.select(&pop, &mut rng)].objective();
             assert!(
                 obj == &vec![2.0, 1.0] || obj == &vec![1.0, 2.0] || obj == &vec![0.0, 0.0],
                 "picked {obj:?} must be a population member"
@@ -366,10 +362,7 @@ mod tests {
         let x = mk();
         let y = mk();
         for _ in 0..20 {
-            assert_eq!(
-                x.select(&pop, &mut a).objective(),
-                y.select(&pop, &mut b).objective()
-            );
+            assert_eq!(x.select(&pop, &mut a), y.select(&pop, &mut b));
         }
     }
 

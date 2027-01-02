@@ -419,7 +419,10 @@ mod tests {
         let selector: Box<dyn Select<Bits, StdRng>> = Box::new(Tournament::new(2));
         let mut rng = StdRng::seed_from_u64(21);
         for _ in 0..20 {
-            assert_eq!(*selector.select(&pop, &mut rng).objective(), 9.0);
+            assert_eq!(
+                *pop.individuals()[selector.select(&pop, &mut rng)].objective(),
+                9.0
+            );
         }
     }
 

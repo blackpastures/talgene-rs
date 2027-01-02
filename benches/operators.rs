@@ -62,7 +62,7 @@ fn bench_selection(c: &mut Criterion) {
                 let mut sum = 0.0f64;
                 for _ in 0..OPS {
                     let chosen = selector.select(black_box(&population), &mut rng);
-                    sum += *chosen.objective();
+                    sum += *population.individuals()[chosen].objective();
                 }
                 black_box(sum)
             });
@@ -200,7 +200,7 @@ fn bench_neighborhood(c: &mut Criterion) {
             let mut sum = 0.0f64;
             for _ in 0..OPS {
                 let chosen = neighborhood.select(black_box(&population), &mut rng);
-                sum += *chosen.objective();
+                sum += *population.individuals()[chosen].objective();
             }
             black_box(sum)
         });
@@ -246,7 +246,7 @@ fn bench_pareto(c: &mut Criterion) {
             let mut sum = 0.0f64;
             for _ in 0..OPS {
                 let chosen = tournament.select(black_box(&population), &mut rng);
-                sum += chosen.objective()[0];
+                sum += population.individuals()[chosen].objective()[0];
             }
             black_box(sum)
         });
@@ -257,7 +257,7 @@ fn bench_pareto(c: &mut Criterion) {
             let mut sum = 0.0f64;
             for _ in 0..OPS {
                 let chosen = ParetoFrontSelection.select(black_box(&population), &mut rng);
-                sum += chosen.objective()[0];
+                sum += population.individuals()[chosen].objective()[0];
             }
             black_box(sum)
         });

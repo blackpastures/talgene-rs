@@ -488,13 +488,11 @@ where
 
         // Parents come from the selection operator, drawn independently;
         // the two may coincide, exactly as in the generational Evolver.
+        let i1 = self.selector.select(&self.population, &mut self.rng);
+        let i2 = self.selector.select(&self.population, &mut self.rng);
         let parents: [Individual<G>; 2] = [
-            self.selector
-                .select(&self.population, &mut self.rng)
-                .clone(),
-            self.selector
-                .select(&self.population, &mut self.rng)
-                .clone(),
+            self.population.individuals()[i1].clone(),
+            self.population.individuals()[i2].clone(),
         ];
 
         // Cross gate: without an operator (or when the draw fails),
@@ -727,7 +725,7 @@ mod tests {
     }
 
     impl<G: Genome, R: Rng> Select<G, R> for CountingSelector {
-        fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+        fn select(&self, population: &Population<G>, rng: &mut R) -> usize {
             self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Random.select(population, rng)
         }

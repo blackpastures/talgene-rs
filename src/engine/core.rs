@@ -72,14 +72,17 @@ impl<G: Genome, F, R: Rng, O> EngineCore<G, F, R, O> {
 
         let mut genomes: Vec<G> = Vec::with_capacity(quota);
         while genomes.len() < quota {
-            // Keep the selected parents as borrowed references: crossover
-            // reads their genes inside a scoped block, so neither parent
-            // needs cloning. Only the no-crossover branch, which breeds a
-            // copy of `p1`, clones the genome it consumes. The selection
-            // and rate-draw order is unchanged, so seeded runs are
-            // bit-identical to the cloning version.
-            let p1 = self.selector.select(&self.population, &mut self.rng);
-            let p2 = self.selector.select(&self.population, &mut self.rng);
+            // Selection returns the picked index; the parents are then
+            // borrowed as references: crossover reads their genes inside
+            // a scoped block, so neither parent needs cloning. Only the
+            // no-crossover branch, which breeds a copy of `p1`, clones
+            // the genome it consumes. The selection and rate-draw order
+            // is unchanged, so seeded runs are bit-identical to the
+            // cloning version.
+            let i1 = self.selector.select(&self.population, &mut self.rng);
+            let i2 = self.selector.select(&self.population, &mut self.rng);
+            let p1 = &self.population.individuals()[i1];
+            let p2 = &self.population.individuals()[i2];
 
             let crosses =
                 self.crossover.is_some() && self.rng.random::<f64>() < self.crossover_rate;

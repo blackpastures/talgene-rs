@@ -110,10 +110,7 @@
 //! arguments minus the receiver, so a policy that does not warrant a named
 //! type stays a one-liner. [`SurviveFn::with_quota`] additionally
 //! overrides [`Survive::offspring_quota`]; the others use the trait's
-//! defaults. [`SelectFn`]'s closure returns the index of the individual to
-//! pick, not a reference: the higher-ranked bound a reference-returning
-//! closure needs is never satisfied by a closure built without an explicit
-//! type ascription.
+//! defaults.
 //!
 //! ## Meta-operators
 //!
