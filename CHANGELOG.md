@@ -4,6 +4,54 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2027-01-02
+
+A small follow-up release: the closure-adapter family completes the
+recipe `RepairFn` started in 0.3, and two API-shape changes align the
+operator surface with it. Both breaks affect custom implementors only;
+no RNG draw order changed, so seeded runs stay bit-identical.
+
+### Added
+
+- Closure adapters for every remaining operator trait, following the
+  `RepairFn` precedent: `SelectFn`, `CrossFn`, `MutateFn`, `SurviveFn`
+  and `MigrateFn` wrap an `Fn` closure that is `Send + Sync` and takes
+  the method's arguments minus the receiver, RNG included. Each prints
+  a fixed `Debug` label (`SelectFn(<closure>)` and so on), since
+  closures are never `Debug`. `SurviveFn` carries an optional
+  offspring quota: `new()` breeds a full generation, `with_quota`
+  reserves carry-over slots, clamped to the population size like
+  `FitnessSurvival` does. All five re-export at the crate root and in
+  the prelude; end-to-end tests wire them into a seeded `Evolver` run
+  and an `Islands` migration.
+
+### Changed
+
+- Breaking for custom `Select` implementors: `select` returns the
+  picked individual's index (`usize`) instead of `&Individual`. The
+  borrowed return carried no semantic information: with a `&self`
+  receiver an impl can only return a reference into the passed
+  population, so the index and the reference are the same information.
+  The owned-in/owned-out shape also matches the other action traits,
+  which makes `SelectFn` a transparent adapter: the higher-ranked
+  bound a reference-returning closure needs is never satisfiable
+  without an explicit type ascription. Every built-in already computed
+  the pick as an index; the rank-based selectors (`Truncation`,
+  `StochasticUniversal`, `LinearRank`, `Boltzmann`, `ExponentialRank`)
+  sort population indices with the same comparator and input order as
+  before, so the permutation and every RNG draw are unchanged. Call
+  sites index with the result:
+  `&pop.individuals()[sel.select(&pop, rng)]`.
+- Breaking for `RepairFn` users: the closure bound becomes `Fn(G,
+  &mut R) -> G`, completing the adapter recipe. `RepairFn` was the
+  only adapter whose closure dropped the RNG, so a closure strategy
+  could not draw and the docs had to point users who needed randomness
+  at a direct `Repair` impl. Migration is mechanical:
+  `RepairFn::new(|g: G| ...)` becomes `RepairFn::new(|g: G, _:
+  &mut R| ...)`. No engine change and no RNG draw order change: the
+  engines already passed the RNG, so seeded runs stay bit-identical
+  unless a closure chooses to draw.
+
 ## [0.3.0] - 2027-01-02
 
 Breaking release: the module tree is restructured, objective handling
