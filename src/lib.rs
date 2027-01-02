@@ -177,8 +177,8 @@ pub use crate::operator::{
     Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelection,
     MultiPoint, Mutate, Neighborhood, OrderCross, ParetoFrontSelection, ParetoSurvival,
     ParetoTournament, PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw,
-    Roulette, Select, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survive, Swap,
-    Tournament, Truncation, Uniform,
+    Repair, RepairFn, Roulette, Select, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal,
+    Survive, Swap, Tournament, Truncation, Uniform,
 };
 
 /// The common imports for using talgene: `use talgene::prelude::*;`.
@@ -204,8 +204,8 @@ pub mod prelude {
         Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover, MetaMutation, MetaSelection,
         MultiPoint, Mutate, Neighborhood, OrderCross, ParetoFrontSelection, ParetoSurvival,
         ParetoTournament, PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw,
-        Roulette, Select, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survive,
-        Swap, Tournament, Truncation, Uniform,
+        Repair, RepairFn, Roulette, Select, Shuffle, SimulatedBinary, SinglePoint,
+        StochasticUniversal, Survive, Swap, Tournament, Truncation, Uniform,
     };
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};

@@ -165,6 +165,7 @@ mod crossover;
 mod meta;
 mod mutation;
 mod real;
+mod repair;
 mod selection;
 mod survival;
 
@@ -174,6 +175,7 @@ pub use crossover::{
 };
 pub use meta::{MetaCrossover, MetaMutation, MetaSelection};
 pub use mutation::{BitFlip, Gaussian, Inversion, Mutate, Polynomial, Redraw, Shuffle, Swap};
+pub use repair::{Repair, RepairFn};
 pub use selection::{
     Boltzmann, ExponentialRank, LinearRank, Neighborhood, ParetoFrontSelection, ParetoTournament,
     Random, Roulette, Select, StochasticUniversal, Tournament, Truncation,
