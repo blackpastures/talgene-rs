@@ -424,7 +424,7 @@ macro_rules! engine_api {
             ///     fitness,
             ///     StdRng::seed_from_u64(0),
             /// )
-            /// .repair(RepairFn::new(|g: Permutation| {
+            /// .repair(RepairFn::new(|g: Permutation, _: &mut StdRng| {
             ///     if g.is_valid() {
             ///         g
             ///     } else {

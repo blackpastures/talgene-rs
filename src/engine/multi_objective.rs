@@ -548,7 +548,7 @@ mod tests {
                 0.0,
             ]
         };
-        let clear_bit0 = RepairFn::new(|mut g: Bits| {
+        let clear_bit0 = RepairFn::new(|mut g: Bits, _: &mut StdRng| {
             g.set(0, false);
             g
         });
