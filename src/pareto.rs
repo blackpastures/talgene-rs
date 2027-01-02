@@ -9,13 +9,15 @@
 //! [`MultiObjectiveEvolver`](crate::engine::MultiObjectiveEvolver) and the
 //! Pareto operators: [`ParetoTournament`](crate::operator::ParetoTournament),
 //! [`DominanceTournament`](crate::operator::DominanceTournament),
-//! [`ParetoFrontSelection`](crate::operator::ParetoFrontSelection) and
-//! [`ParetoSurvival`](crate::operator::ParetoSurvival).
+//! [`ParetoFrontSelection`](crate::operator::ParetoFrontSelection),
+//! [`ParetoSurvival`](crate::operator::ParetoSurvival) and
+//! [`CrowdingSurvival`](crate::operator::CrowdingSurvival).
 //! [`front_ranks`] extends [`pareto_front_indices`] to the full dominance
 //! hierarchy: every point carries its front rank, rank 0 being the Pareto
-//! front. The [`hypervolume`] indicator measures the objective volume a
-//! front dominates above a reference point, the standard quality metric
-//! of multi-objective search.
+//! front. [`crowding_distance`] measures how isolated each point is from
+//! its neighbours, the diversity mechanism of NSGA-II. The [`hypervolume`]
+//! indicator measures the objective volume a front dominates above a
+//! reference point, the standard quality metric of multi-objective search.
 
 use crate::genome::Genome;
 use crate::individual::{Individual, Population};
@@ -298,6 +300,119 @@ pub(crate) fn front_ranks_refs(objectives: &[&[f64]]) -> Vec<usize> {
         current = next;
     }
     ranks
+}
+
+/// NSGA-II crowding distance: how isolated each point is from its
+/// neighbours in objective space.
+///
+/// Per objective, the points are sorted ascending by it and each inner
+/// point's distance grows by the normalized gap between its two
+/// neighbours, `(next - prev) / range`. The two extreme points of every
+/// non-degenerate objective receive `f64::INFINITY`, so the boundary of
+/// the trade-off surface is always preserved. Crowding distance is the
+/// diversity mechanism of NSGA-II: when a front overflows the
+/// population, the points with the smallest distance (the most crowded
+/// ones) drop out first.
+///
+/// Degenerate-objective convention: an objective whose values are all
+/// equal (range zero) contributes `0.0` and assigns no infinity,
+/// avoiding a division by zero; identical vectors therefore end up at
+/// distance `0.0` rather than at the extremes. Vectors carrying NaN
+/// never compare (see [`dominates`]), so they receive `NaN` distance and
+/// stay out of the other vectors' spacing computation. Vectors of
+/// different lengths never compare either, so crowding is computed
+/// within each length class.
+///
+/// Non-finite (but non-NaN) coordinates sort deterministically
+/// (`total_cmp` order), but gaps spanning an infinity can overflow to
+/// `NaN` or infinity like any f64 arithmetic.
+///
+/// ```
+/// use talgene::pareto::crowding_distance;
+///
+/// // Both ends of a trade-off front are extremes and carry infinite
+/// // crowding; the middle point's distance is the sum of its
+/// // normalized neighbour gaps, 1.0 per objective here.
+/// let front = vec![vec![3.0, 1.0], vec![2.0, 2.0], vec![1.0, 3.0]];
+/// let d = crowding_distance(&front);
+/// assert_eq!(d[0], f64::INFINITY);
+/// assert_eq!(d[1], 2.0);
+/// assert_eq!(d[2], f64::INFINITY);
+/// ```
+#[must_use]
+pub fn crowding_distance(objectives: &[Vec<f64>]) -> Vec<f64> {
+    // Borrowed slices: the scan only reads the objectives.
+    let refs: Vec<&[f64]> = objectives.iter().map(Vec::as_slice).collect();
+    crowding_distance_refs(&refs)
+}
+
+/// Same as [`crowding_distance`], over borrowed slices: callers whose
+/// objectives already exist somewhere (a survival pool of parents and
+/// offspring) borrow them instead of cloning every objective vector.
+pub(crate) fn crowding_distance_refs(objectives: &[&[f64]]) -> Vec<f64> {
+    let n = objectives.len();
+    // NaN-initialized: vectors that never compare keep their NaN.
+    let mut distances = vec![f64::NAN; n];
+    // Group the input indices by vector length: vectors of different
+    // lengths never compare, so each length class gets its own spacing
+    // computation. Classes form in first-seen order, members within a
+    // class in ascending input index.
+    let mut classes: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (i, obj) in objectives.iter().enumerate() {
+        match classes.iter_mut().find(|(len, _)| *len == obj.len()) {
+            Some(class) => class.1.push(i),
+            None => classes.push((obj.len(), vec![i])),
+        }
+    }
+    for (_, members) in classes {
+        // NaN-carrying vectors never compare: they keep their NaN and
+        // stay out of the spacing computation of the rest.
+        let comparable: Vec<usize> = members
+            .iter()
+            .copied()
+            .filter(|&i| !objectives[i].iter().any(|v| v.is_nan()))
+            .collect();
+        if comparable.is_empty() {
+            continue;
+        }
+        let dim = objectives[comparable[0]].len();
+        let mut dist = vec![0.0; comparable.len()];
+        for m in 0..dim {
+            // Ascending by value, ties by input position: a total
+            // order, so the sort is deterministic.
+            let mut order: Vec<usize> = (0..comparable.len()).collect();
+            order.sort_by(|&a, &b| {
+                objectives[comparable[a]][m]
+                    .total_cmp(&objectives[comparable[b]][m])
+                    .then(a.cmp(&b))
+            });
+            // Values in sorted order: the extremes and the neighbour
+            // gaps below read from it.
+            let vals: Vec<f64> = order
+                .iter()
+                .map(|&q| objectives[comparable[q]][m])
+                .collect();
+            let range = vals[comparable.len() - 1] - vals[0];
+            if range == 0.0 {
+                // Degenerate objective: contributes 0.0, assigns no
+                // infinity (the single-point case falls out: its only
+                // value is both its minimum and maximum).
+                continue;
+            }
+            // The extremes of the objective carry infinite crowding.
+            dist[order[0]] = f64::INFINITY;
+            dist[order[comparable.len() - 1]] = f64::INFINITY;
+            // Inner points gain the normalized gap between their
+            // neighbours.
+            for p in 1..comparable.len() - 1 {
+                dist[order[p]] += (vals[p + 1] - vals[p - 1]) / range;
+            }
+        }
+        for (p, &i) in comparable.iter().enumerate() {
+            distances[i] = dist[p];
+        }
+    }
+    distances
 }
 
 /// Indices of the individuals on the Pareto front of a vector-objective
@@ -811,5 +926,99 @@ mod tests {
     #[should_panic(expected = "must be finite")]
     fn hypervolume_rejects_a_nan_reference() {
         let _ = hypervolume(&[vec![1.0, 1.0]], &[f64::NAN, 0.0]);
+    }
+
+    #[test]
+    fn crowding_distance_known_values() {
+        // A three-point trade-off front: both ends are extremes, the
+        // middle point gains one normalized gap per objective.
+        let front = vec![vec![3.0, 1.0], vec![2.0, 2.0], vec![1.0, 3.0]];
+        let d = crowding_distance(&front);
+        assert_eq!(d[0], f64::INFINITY);
+        assert_eq!(d[1], 2.0);
+        assert_eq!(d[2], f64::INFINITY);
+
+        // A five-point line (sum 6, maximization): the ends are the
+        // extremes, every inner point gains 0.5 per objective.
+        let line: Vec<Vec<f64>> = (0..5)
+            .map(|i| vec![f64::from(i + 1), f64::from(5 - i)])
+            .collect();
+        let d = crowding_distance(&line);
+        assert_eq!(d[0], f64::INFINITY);
+        assert_eq!(d[1], 1.0);
+        assert_eq!(d[2], 1.0);
+        assert_eq!(d[3], 1.0);
+        assert_eq!(d[4], f64::INFINITY);
+
+        // An extreme in any objective wins over an inner gap: index 1
+        // is inner on objective 0 (gap 0.5) but the maximum of
+        // objective 1, so it carries infinity, while index 2 is inner
+        // on both objectives and keeps the sum of its two normalized
+        // gaps (0.75 + 0.875).
+        let spread = vec![
+            vec![0.0, 2.0],
+            vec![1.0, 9.0],
+            vec![2.0, 4.0],
+            vec![4.0, 1.0],
+        ];
+        let d = crowding_distance(&spread);
+        assert_eq!(d[0], f64::INFINITY);
+        assert_eq!(d[1], f64::INFINITY);
+        assert_eq!(d[2], 1.625);
+        assert_eq!(d[3], f64::INFINITY);
+    }
+
+    #[test]
+    fn crowding_distance_degenerate_objectives_stay_finite() {
+        // Identical vectors: every objective is degenerate (range
+        // zero), so everything stays at 0.0 with no infinity.
+        let dups = vec![vec![1.0, 2.0], vec![1.0, 2.0], vec![1.0, 2.0]];
+        assert_eq!(crowding_distance(&dups), vec![0.0, 0.0, 0.0]);
+
+        // One degenerate objective contributes nothing; the other still
+        // spaces the points.
+        let flat = vec![vec![1.0, 7.0], vec![2.0, 7.0], vec![3.0, 7.0]];
+        let d = crowding_distance(&flat);
+        assert_eq!(d[0], f64::INFINITY);
+        assert_eq!(d[1], 1.0);
+        assert_eq!(d[2], f64::INFINITY);
+    }
+
+    #[test]
+    fn crowding_distance_nan_vectors_are_quarantined() {
+        // The NaN vector gets NaN distance and stays out of the other
+        // vectors' spacing computation: the three clean vectors get the
+        // same distances they would without it.
+        let front = vec![
+            vec![1.0, 0.0],
+            vec![2.0, 0.0],
+            vec![3.0, 0.0],
+            vec![f64::NAN, 5.0],
+        ];
+        let d = crowding_distance(&front);
+        assert_eq!(d[0], f64::INFINITY);
+        assert_eq!(d[1], 1.0);
+        assert_eq!(d[2], f64::INFINITY);
+        assert!(d[3].is_nan());
+    }
+
+    #[test]
+    fn crowding_distance_groups_length_classes() {
+        // Vectors of different lengths never compare: the two-objective
+        // pair spaces itself, and the single one-objective vector is a
+        // degenerate class of one.
+        let mixed = vec![vec![1.0, 1.0], vec![2.0, 2.0], vec![3.0]];
+        let d = crowding_distance(&mixed);
+        assert_eq!(d[0], f64::INFINITY);
+        assert_eq!(d[1], f64::INFINITY);
+        assert_eq!(d[2], 0.0);
+    }
+
+    #[test]
+    fn crowding_distance_edge_shapes() {
+        // Empty input, and a single vector (its only value is both its
+        // minimum and maximum: every objective is degenerate).
+        assert_eq!(crowding_distance(&[]), Vec::<f64>::new());
+        assert_eq!(crowding_distance(&[vec![1.0]]), vec![0.0]);
     }
 }

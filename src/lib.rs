@@ -70,9 +70,10 @@
 //! - Native multi-objective evolution: when the
 //!   objectives genuinely conflict, carry a vector objective
 //!   (`Individual<G, Vec<f64>>`) and let [`MultiObjectiveEvolver`] preserve the
-//!   Pareto front instead of scalarizing, with [`ParetoTournament`] and
-//!   [`ParetoFrontSelection`] selectors, [`ParetoSurvival`] front preservation and
-//!   [`dominates`](pareto::dominates) /
+//!   Pareto front instead of scalarizing, with [`ParetoTournament`],
+//!   [`DominanceTournament`] and [`ParetoFrontSelection`] selectors,
+//!   [`ParetoSurvival`] and [`CrowdingSurvival`] (the NSGA-II environmental
+//!   selection) replacement, and [`dominates`](pareto::dominates) /
 //!   [`pareto_front`](pareto::pareto_front) utilities. Iterations
 //!   yield [`MultiObjectiveGeneration`]s and `run` returns a [`MultiObjectiveRunResult`].
 //!
@@ -102,10 +103,10 @@
 //! ambiguous, the role's action noun completes the name:
 //! [`MetaSelection`], [`MetaMutation`], [`MetaCrossover`],
 //! [`MetaMigration`], [`FitnessSurvival`], [`ParetoSurvival`],
-//! [`ParetoFrontSelection`]. Trait verbs pair with action nouns:
-//! [`Select`]/selection, [`Mutate`]/mutation, [`Survive`]/survival,
-//! [`Migrate`]/migration; [`Cross`]/crossover is the exception, the
-//! compound being the established term.
+//! [`CrowdingSurvival`], [`ParetoFrontSelection`]. Trait verbs pair with
+//! action nouns: [`Select`]/selection, [`Mutate`]/mutation,
+//! [`Survive`]/survival, [`Migrate`]/migration; [`Cross`]/crossover is
+//! the exception, the compound being the established term.
 //!
 //! ## Encodings
 //!
@@ -175,13 +176,13 @@ pub use crate::genome::{BitGenome, Genome, Repairable, Seq};
 pub use crate::individual::{Individual, Population};
 pub use crate::minimize::minimize;
 pub use crate::operator::{
-    Arithmetic, BitFlip, Blend, Boltzmann, Cross, CrossFn, Cycle, DominanceTournament,
-    ExponentialRank, FitnessSurvival, Gaussian, HalfUniform, Inversion, LinearRank, MetaCrossover,
-    MetaMutation, MetaSelection, MultiPoint, Mutate, MutateFn, Neighborhood, OrderCross,
-    ParetoFrontSelection, ParetoSurvival, ParetoTournament, PartialMatched, Polynomial,
-    PositionBased, PrefixOrder, Random, Redraw, Repair, RepairFn, Roulette, Select, SelectFn,
-    Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survive, SurviveFn, Swap,
-    Tournament, Truncation, Uniform,
+    Arithmetic, BitFlip, Blend, Boltzmann, Cross, CrossFn, CrowdingSurvival, Cycle,
+    DominanceTournament, ExponentialRank, FitnessSurvival, Gaussian, HalfUniform, Inversion,
+    LinearRank, MetaCrossover, MetaMutation, MetaSelection, MultiPoint, Mutate, MutateFn,
+    Neighborhood, OrderCross, ParetoFrontSelection, ParetoSurvival, ParetoTournament,
+    PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw, Repair, RepairFn,
+    Roulette, Select, SelectFn, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal,
+    Survive, SurviveFn, Swap, Tournament, Truncation, Uniform,
 };
 
 /// The common imports for using talgene: `use talgene::prelude::*;`.
@@ -203,13 +204,13 @@ pub mod prelude {
     pub use crate::individual::{Individual, Population};
     pub use crate::minimize::minimize;
     pub use crate::operator::{
-        Arithmetic, BitFlip, Blend, Boltzmann, Cross, CrossFn, Cycle, DominanceTournament,
-        ExponentialRank, FitnessSurvival, Gaussian, HalfUniform, Inversion, LinearRank,
-        MetaCrossover, MetaMutation, MetaSelection, MultiPoint, Mutate, MutateFn, Neighborhood,
-        OrderCross, ParetoFrontSelection, ParetoSurvival, ParetoTournament, PartialMatched,
-        Polynomial, PositionBased, PrefixOrder, Random, Redraw, Repair, RepairFn, Roulette, Select,
-        SelectFn, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal, Survive, SurviveFn,
-        Swap, Tournament, Truncation, Uniform,
+        Arithmetic, BitFlip, Blend, Boltzmann, Cross, CrossFn, CrowdingSurvival, Cycle,
+        DominanceTournament, ExponentialRank, FitnessSurvival, Gaussian, HalfUniform, Inversion,
+        LinearRank, MetaCrossover, MetaMutation, MetaSelection, MultiPoint, Mutate, MutateFn,
+        Neighborhood, OrderCross, ParetoFrontSelection, ParetoSurvival, ParetoTournament,
+        PartialMatched, Polynomial, PositionBased, PrefixOrder, Random, Redraw, Repair, RepairFn,
+        Roulette, Select, SelectFn, Shuffle, SimulatedBinary, SinglePoint, StochasticUniversal,
+        Survive, SurviveFn, Swap, Tournament, Truncation, Uniform,
     };
     pub use rand::rngs::StdRng;
     pub use rand::{Rng, SeedableRng};
