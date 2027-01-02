@@ -468,7 +468,7 @@ mod tests {
             onemax as fn(&Bits) -> f64,
             StdRng::seed_from_u64(31),
         )
-        .repair(RepairFn::new(|mut g: Bits| {
+        .repair(RepairFn::new(|mut g: Bits, _: &mut StdRng| {
             g.set(0, true);
             g
         }))
@@ -685,7 +685,7 @@ mod tests {
         // repair strategy clears it on every bred genome, so no
         // generation may ever see a penalised best.
         let fitness = |g: &Bits| g.count_ones() as f64 - if g.genes()[0] { 1000.0 } else { 0.0 };
-        let clear_bit0 = RepairFn::new(|mut g: Bits| {
+        let clear_bit0 = RepairFn::new(|mut g: Bits, _: &mut StdRng| {
             g.set(0, false);
             g
         });
@@ -711,7 +711,7 @@ mod tests {
     fn repair_strategy_applies_without_crossover() {
         // Mutated clones go through the same repair path.
         let fitness = |g: &Bits| g.count_ones() as f64 - if g.genes()[0] { 1000.0 } else { 0.0 };
-        let clear_bit0 = RepairFn::new(|mut g: Bits| {
+        let clear_bit0 = RepairFn::new(|mut g: Bits, _: &mut StdRng| {
             g.set(0, false);
             g
         });

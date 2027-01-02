@@ -2,8 +2,7 @@
 //! operator.
 //!
 //! A [`Repair`] strategy receives a genome and returns it with the
-//! strategy's invariants restored; [`RepairFn`] adapts a plain closure
-//! for strategies that need no randomness.
+//! strategy's invariants restored; [`RepairFn`] adapts a plain closure.
 
 use rand::Rng;
 
@@ -37,10 +36,11 @@ pub trait Repair<G: Genome, R: Rng>: std::fmt::Debug {
 
 /// A [`Repair`] strategy backed by a closure.
 ///
-/// [`RepairFn::new`] adapts any `Fn(G) -> G` closure that is `Send +
-/// Sync` into a strategy; a strategy that needs randomness implements
-/// [`Repair`] directly. The closure carries no `Debug` bound
-/// (closures implement neither `Debug` nor most other traits), so
+/// [`RepairFn::new`] adapts any `Fn(G, &mut R) -> G` closure that is
+/// `Send + Sync` into a strategy: the closure receives the run's RNG,
+/// so it may draw a replacement from it (any draws are part of the
+/// seeded stream). The closure carries no `Debug` bound (closures
+/// implement neither `Debug` nor most other traits), so
 /// [`Debug`](std::fmt::Debug) prints a fixed label instead.
 ///
 /// ```
@@ -49,7 +49,7 @@ pub trait Repair<G: Genome, R: Rng>: std::fmt::Debug {
 /// use rand::SeedableRng;
 ///
 /// // Reset an invalid permutation to the identity.
-/// let reset = RepairFn::new(|g: Permutation| {
+/// let reset = RepairFn::new(|g: Permutation, _: &mut StdRng| {
 ///     if g.is_valid() {
 ///         g
 ///     } else {
@@ -76,10 +76,10 @@ impl<F, G, R> Repair<G, R> for RepairFn<F>
 where
     G: Genome,
     R: Rng,
-    F: Fn(G) -> G + Send + Sync,
+    F: Fn(G, &mut R) -> G + Send + Sync,
 {
-    fn repair(&self, genome: G, _rng: &mut R) -> G {
-        (self.f)(genome)
+    fn repair(&self, genome: G, rng: &mut R) -> G {
+        (self.f)(genome, rng)
     }
 }
 
@@ -98,11 +98,11 @@ mod tests {
     use rand::rngs::StdRng;
 
     use super::*;
-    use crate::{Permutation, Seq};
+    use crate::{Bits, Permutation, Seq};
 
     #[test]
     fn repair_fn_restores_an_invalid_genome() {
-        let reset = RepairFn::new(|g: Permutation| Permutation::identity(g.len()));
+        let reset = RepairFn::new(|g: Permutation, _: &mut StdRng| Permutation::identity(g.len()));
         let mut rng = StdRng::seed_from_u64(0);
         let fixed = reset.repair(Permutation::from_genes(vec![1, 0, 1]), &mut rng);
         assert!(fixed.is_valid());
@@ -114,7 +114,26 @@ mod tests {
         // Closures are not `Debug`: the manual impl keeps `RepairFn`
         // printable, and `Repair` usable where a `Debug` supertrait is
         // required.
-        let reset = RepairFn::new(|g: Permutation| g);
+        let reset = RepairFn::new(|g: Permutation, _: &mut StdRng| g);
         assert!(format!("{reset:?}").contains("RepairFn"));
+    }
+
+    #[test]
+    fn repair_fn_draws_are_seeded() {
+        // The closure receives the run's RNG: a redraw built from its
+        // draws is part of the seeded stream, so two runs with the same
+        // seed repair identically.
+        let redraw = RepairFn::new(|g: Bits, rng: &mut StdRng| {
+            let genes: Vec<bool> = g.genes().iter().map(|_| rng.random()).collect();
+            Bits::from_bools(&genes)
+        });
+        let genome = Bits::from_bools(&[false; 8]);
+        let mut a = StdRng::seed_from_u64(16);
+        let mut b = StdRng::seed_from_u64(16);
+        let repaired = redraw.repair(genome.clone(), &mut a);
+        assert_eq!(repaired.genes(), redraw.repair(genome, &mut b).genes());
+        // The draws must actually reach the genome: with this seed the
+        // redraw differs from the all-false input.
+        assert_ne!(repaired.genes(), &[false; 8]);
     }
 }

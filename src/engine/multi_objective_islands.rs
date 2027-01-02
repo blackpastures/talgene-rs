@@ -687,7 +687,7 @@ mod tests {
             StdRng::seed_from_u64(26),
         )
         .configure(|ev| {
-            ev.repair(RepairFn::new(|mut g: Bits| {
+            ev.repair(RepairFn::new(|mut g: Bits, _: &mut StdRng| {
                 g.set(0, true);
                 g
             }))

@@ -206,7 +206,7 @@ impl<G: Genome, F, R: Rng + SeedableRng> Islands<G, F, R> {
     /// )
     /// .configure(|ev| {
     ///     let repairs = Arc::clone(&repairs);
-    ///     ev.repair(RepairFn::new(move |mut g: Bits| {
+    ///     ev.repair(RepairFn::new(move |mut g: Bits, _: &mut StdRng| {
     ///         repairs.fetch_add(1, Ordering::Relaxed);
     ///         g.set(0, true);
     ///         g
@@ -644,7 +644,7 @@ mod tests {
             StdRng::seed_from_u64(26),
         )
         .configure(|ev| {
-            ev.repair(RepairFn::new(|mut g: Bits| {
+            ev.repair(RepairFn::new(|mut g: Bits, _: &mut StdRng| {
                 g.set(0, true);
                 g
             }))

@@ -877,7 +877,7 @@ mod tests {
         let mut e = toy(2)
             .cross(SinglePoint)
             .replace_worst(2)
-            .repair(RepairFn::new(move |mut g: Bits| {
+            .repair(RepairFn::new(move |mut g: Bits, _: &mut StdRng| {
                 counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 g.set(0, true);
                 g
@@ -916,7 +916,7 @@ mod tests {
             onemax as fn(&Bits) -> f64,
             StdRng::seed_from_u64(31),
         )
-        .repair(RepairFn::new(|mut g: Bits| {
+        .repair(RepairFn::new(|mut g: Bits, _: &mut StdRng| {
             g.set(0, true);
             g
         }))
