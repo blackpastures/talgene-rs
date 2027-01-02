@@ -11,7 +11,7 @@
 //! let pop = Population::random(10, |rng| Bits::random(8, rng), &|g: &Bits| g.count_ones() as f64, &mut rng);
 //!
 //! let picked = Tournament::new(2).select(&pop, &mut rng);
-//! assert!(*picked.objective() >= 0.0);
+//! assert!(*pop.individuals()[picked].objective() >= 0.0);
 //! ```
 //!
 //! # Semantics
@@ -42,11 +42,14 @@
 use rand::Rng;
 
 use crate::genome::{Genome, Seq};
-use crate::individual::{Individual, Population};
+use crate::individual::Population;
 use crate::pareto::{pareto_front_indices_refs, pareto_front_of};
 use crate::sampling::sample_indices;
 
 /// Chooses one parent individual from a population.
+///
+/// The choice is returned as an index into the population's individuals,
+/// so every selector is a pure index pick and the trait stays simple.
 ///
 /// The RNG type `R` is a trait parameter (not a generic method), which
 /// keeps the trait object-safe: the evolver stores selectors as
@@ -57,7 +60,11 @@ use crate::sampling::sample_indices;
 /// implement `Select<G, R, Vec<f64>>`.
 pub trait Select<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
     /// Select one individual from `population`.
-    fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O>;
+    ///
+    /// Returns the index of the chosen individual within
+    /// `population.individuals()`; an out-of-range index panics where
+    /// the caller indexes (the standard slice-index panic).
+    fn select(&self, population: &Population<G, O>, rng: &mut R) -> usize;
 }
 
 /// A [`Select`] operator backed by a closure.
@@ -67,16 +74,10 @@ pub trait Select<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
 /// returns the index of the individual to pick, so it may choose by
 /// fitness, by a random draw, or by any rule the caller writes. The
 /// objective type follows [`Select`]'s and defaults to `f64`; a closure
-/// over `Population<G, Vec<f64>>` serves the multi-objective track.
-///
-/// The closure returns an index rather than a reference: the
-/// higher-ranked trait bound a reference-returning closure needs is
-/// never satisfied by a closure built without an explicit type
-/// ascription, so the index shape is the only one an adapter can carry.
-/// Returning an out-of-range index panics (the standard slice-index
-/// panic). The closure carries no `Debug` bound (closures implement
-/// neither `Debug` nor most other traits), so [`Debug`](std::fmt::Debug)
-/// prints a fixed label instead.
+/// over `Population<G, Vec<f64>>` serves the multi-objective track. The
+/// closure carries no `Debug` bound (closures implement neither `Debug`
+/// nor most other traits), so [`Debug`](std::fmt::Debug) prints a fixed
+/// label instead.
 ///
 /// ```
 /// use talgene::prelude::*;
@@ -93,7 +94,7 @@ pub trait Select<G: Genome, R: Rng, O = f64>: std::fmt::Debug {
 ///     &mut rng,
 /// );
 /// assert_eq!(
-///     first.select(&pop, &mut rng).genome(),
+///     pop.individuals()[first.select(&pop, &mut rng)].genome(),
 ///     pop.individuals()[0].genome()
 /// );
 /// ```
@@ -115,9 +116,8 @@ where
     R: Rng,
     F: Fn(&Population<G, O>, &mut R) -> usize + Send + Sync,
 {
-    fn select<'a>(&self, population: &'a Population<G, O>, rng: &mut R) -> &'a Individual<G, O> {
-        let idx = (self.f)(population, rng);
-        &population.individuals()[idx]
+    fn select(&self, population: &Population<G, O>, rng: &mut R) -> usize {
+        (self.f)(population, rng)
     }
 }
 
@@ -138,20 +138,14 @@ impl<F> std::fmt::Debug for SelectFn<F> {
 pub struct Random;
 
 impl<G: Genome, R: Rng> Select<G, R> for Random {
-    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
-        let idx = rng.random_range(0..population.len());
-        &population.individuals()[idx]
+    fn select(&self, population: &Population<G>, rng: &mut R) -> usize {
+        rng.random_range(0..population.len())
     }
 }
 
 impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for Random {
-    fn select<'a>(
-        &self,
-        population: &'a Population<G, Vec<f64>>,
-        rng: &mut R,
-    ) -> &'a Individual<G, Vec<f64>> {
-        let idx = rng.random_range(0..population.len());
-        &population.individuals()[idx]
+    fn select(&self, population: &Population<G, Vec<f64>>, rng: &mut R) -> usize {
+        rng.random_range(0..population.len())
     }
 }
 
@@ -187,7 +181,7 @@ impl Tournament {
 }
 
 impl<G: Genome, R: Rng> Select<G, R> for Tournament {
-    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+    fn select(&self, population: &Population<G>, rng: &mut R) -> usize {
         let individuals = population.individuals();
         let len = individuals.len();
         // `size` distinct contenders; clamped so oversized tournaments just
@@ -203,7 +197,7 @@ impl<G: Genome, R: Rng> Select<G, R> for Tournament {
                 best_idx = idx;
             }
         }
-        &individuals[best_idx]
+        best_idx
     }
 }
 
@@ -216,7 +210,7 @@ impl<G: Genome, R: Rng> Select<G, R> for Tournament {
 pub struct Roulette;
 
 impl<G: Genome, R: Rng> Select<G, R> for Roulette {
-    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+    fn select(&self, population: &Population<G>, rng: &mut R) -> usize {
         let individuals = population.individuals();
         let len = individuals.len();
         let min = individuals
@@ -227,8 +221,7 @@ impl<G: Genome, R: Rng> Select<G, R> for Roulette {
         // Weights are computed on the fly instead of materialized into a
         // vector: the sum pass and the dart walk recompute the same
         // value per index, trading one allocation for cheap re-reads.
-        let idx = weighted_index_f(len, |i| *individuals[i].objective() + shift, rng);
-        &individuals[idx]
+        weighted_index_f(len, |i| *individuals[i].objective() + shift, rng)
     }
 }
 
@@ -267,21 +260,23 @@ impl Truncation {
 }
 
 impl<G: Genome, R: Rng> Select<G, R> for Truncation {
-    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+    fn select(&self, population: &Population<G>, rng: &mut R) -> usize {
         let k = self.k.min(population.len());
         if k == population.len() {
             // Uniform over the whole population: the rank order is
             // irrelevant, so skip the sort entirely.
-            let individuals = population.individuals();
-            return &individuals[rng.random_range(0..k)];
+            return rng.random_range(0..k);
         }
         // Only the top k matter: partition them out in O(n), then order
         // the k winners. The fittest k are the same set a full sort
         // would produce, but ties straddling the k-th position may fall
         // to a different member than the full sort would have picked.
-        let mut top: Vec<&Individual<G, f64>> = population.iter().collect();
-        top.select_nth_unstable_by(k - 1, |a, b| b.cmp(a));
-        top[..k].sort_unstable_by(|a, b| b.cmp(a));
+        // Sorting indices rather than references keeps the same
+        // comparator and input order, so the permutation is unchanged.
+        let individuals = population.individuals();
+        let mut top: Vec<usize> = (0..individuals.len()).collect();
+        top.select_nth_unstable_by(k - 1, |&a, &b| individuals[b].cmp(&individuals[a]));
+        top[..k].sort_unstable_by(|&a, &b| individuals[b].cmp(&individuals[a]));
         top[rng.random_range(0..k)]
     }
 }
@@ -340,13 +335,13 @@ impl LinearRank {
 }
 
 impl<G: Genome, R: Rng> Select<G, R> for LinearRank {
-    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
-        let sorted = population.sorted_fittest_first();
-        let n = sorted.len();
+    fn select(&self, population: &Population<G>, rng: &mut R) -> usize {
+        let order = fittest_first_order(population);
+        let n = order.len();
         // Rank weights are pure arithmetic, so recompute them per pass
         // instead of materializing the vector.
         let idx = weighted_index_f(n, |rank| self.weight(rank, n), rng);
-        sorted[idx]
+        order[idx]
     }
 }
 
@@ -362,7 +357,7 @@ pub struct StochasticUniversal;
 
 impl<G: Genome, R: Rng> Select<G, R> for StochasticUniversal {
     #[allow(clippy::cast_precision_loss)] // population sizes are far below 2^53
-    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+    fn select(&self, population: &Population<G>, rng: &mut R) -> usize {
         let individuals = population.individuals();
         let n = individuals.len();
         let min = individuals
@@ -375,11 +370,11 @@ impl<G: Genome, R: Rng> Select<G, R> for StochasticUniversal {
         // weights shifted positive and computed on the fly (the walk
         // only reads them once each, so materializing costs an
         // allocation for nothing).
-        let mut ascending: Vec<&Individual<G>> = individuals.iter().collect();
-        ascending.sort_unstable();
+        let mut ascending: Vec<usize> = (0..n).collect();
+        ascending.sort_unstable_by(|&a, &b| individuals[a].cmp(&individuals[b]));
         let mut total = 0.0;
-        for ind in &ascending {
-            total += *ind.objective() + shift;
+        for &i in &ascending {
+            total += *individuals[i].objective() + shift;
         }
         // Uniform fallback when the wheel has no positive total (zero,
         // negative or NaN weights must not wedge the GA loop).
@@ -393,10 +388,10 @@ impl<G: Genome, R: Rng> Select<G, R> for StochasticUniversal {
         let pointer = (sector as f64 + rng.random::<f64>()) * spacing;
 
         let mut cumulative = 0.0;
-        for ind in &ascending {
-            cumulative += *ind.objective() + shift;
+        for &i in &ascending {
+            cumulative += *individuals[i].objective() + shift;
             if pointer < cumulative {
-                return ind;
+                return i;
             }
         }
         ascending[n - 1]
@@ -437,15 +432,16 @@ impl Boltzmann {
 }
 
 impl<G: Genome, R: Rng> Select<G, R> for Boltzmann {
-    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
-        let sorted = population.sorted_fittest_first();
-        let f_max = *sorted[0].objective();
-        let weights: Vec<f64> = sorted
+    fn select(&self, population: &Population<G>, rng: &mut R) -> usize {
+        let individuals = population.individuals();
+        let order = fittest_first_order(population);
+        let f_max = *individuals[order[0]].objective();
+        let weights: Vec<f64> = order
             .iter()
-            .map(|i| ((*i.objective() - f_max) / self.temperature).exp())
+            .map(|&i| ((*individuals[i].objective() - f_max) / self.temperature).exp())
             .collect();
         let idx = weighted_index(&weights, rng);
-        sorted[idx]
+        order[idx]
     }
 }
 
@@ -486,9 +482,9 @@ impl ExponentialRank {
 }
 
 impl<G: Genome, R: Rng> Select<G, R> for ExponentialRank {
-    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
-        let sorted = population.sorted_fittest_first();
-        let n = sorted.len();
+    fn select(&self, population: &Population<G>, rng: &mut R) -> usize {
+        let order = fittest_first_order(population);
+        let n = order.len();
         // Fittest-first weights: 1, c_base, c_base^2, ... Built
         // multiplicatively (carrying the running product through both
         // passes) so deep ranks underflow to zero gracefully, exactly as
@@ -500,18 +496,20 @@ impl<G: Genome, R: Rng> Select<G, R> for ExponentialRank {
             w *= self.c_base;
         }
         if total <= 0.0 || total.is_nan() {
-            return sorted[rng.random_range(0..n)];
+            return order[rng.random_range(0..n)];
         }
         let mut dart = rng.random::<f64>() * total;
+        let mut rank = 0;
         let mut w = 1.0;
-        for ind in &sorted {
+        while rank < n {
             dart -= w;
             if dart <= 0.0 {
-                return ind;
+                return order[rank];
             }
             w *= self.c_base;
+            rank += 1;
         }
-        sorted[n - 1]
+        order[n - 1]
     }
 }
 
@@ -559,7 +557,7 @@ impl Neighborhood {
 }
 
 impl<G: Seq<Gene = f64>, R: Rng> Select<G, R> for Neighborhood {
-    fn select<'a>(&self, population: &'a Population<G>, rng: &mut R) -> &'a Individual<G> {
+    fn select(&self, population: &Population<G>, rng: &mut R) -> usize {
         let individuals = population.individuals();
         let len = individuals.len();
         let seed = rng.random_range(0..len);
@@ -599,7 +597,7 @@ impl<G: Seq<Gene = f64>, R: Rng> Select<G, R> for Neighborhood {
                 best_idx = i;
             }
         }
-        &individuals[best_idx]
+        best_idx
     }
 }
 
@@ -612,6 +610,19 @@ fn scaled_distance(a: &[f64], b: &[f64], scale: &[f64]) -> f64 {
         .map(|((&x, &y), &s)| ((x - y) / s).powi(2))
         .sum::<f64>()
         .sqrt()
+}
+
+/// Population indices ordered fittest first.
+///
+/// Mirrors [`Population::sorted_fittest_first`]'s ordering: the same
+/// comparator ([`Individual`]'s `Ord`, fitness ascending with `NaN`
+/// treated as equal), the same input order (population order) and the
+/// same sort algorithm, so the permutation is identical.
+fn fittest_first_order<G: Genome>(population: &Population<G>) -> Vec<usize> {
+    let individuals = population.individuals();
+    let mut order: Vec<usize> = (0..individuals.len()).collect();
+    order.sort_unstable_by(|&a, &b| individuals[b].cmp(&individuals[a]));
+    order
 }
 
 /// Cumulative-weight draw over `weights`.
@@ -694,11 +705,7 @@ impl ParetoTournament {
 }
 
 impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for ParetoTournament {
-    fn select<'a>(
-        &self,
-        population: &'a Population<G, Vec<f64>>,
-        rng: &mut R,
-    ) -> &'a Individual<G, Vec<f64>> {
+    fn select(&self, population: &Population<G, Vec<f64>>, rng: &mut R) -> usize {
         let individuals = population.individuals();
         let len = individuals.len();
         // `size` distinct contenders, clamped to the population size.
@@ -714,7 +721,7 @@ impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for ParetoTournament {
         // non-dominated point always remains, so the front is never empty.
         let front = pareto_front_indices_refs(&objectives);
         let pick = front[rng.random_range(0..front.len())];
-        &individuals[contestants[pick]]
+        contestants[pick]
     }
 }
 
@@ -727,15 +734,9 @@ impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for ParetoTournament {
 pub struct ParetoFrontSelection;
 
 impl<G: Genome, R: Rng> Select<G, R, Vec<f64>> for ParetoFrontSelection {
-    fn select<'a>(
-        &self,
-        population: &'a Population<G, Vec<f64>>,
-        rng: &mut R,
-    ) -> &'a Individual<G, Vec<f64>> {
-        let individuals = population.individuals();
+    fn select(&self, population: &Population<G, Vec<f64>>, rng: &mut R) -> usize {
         let front = pareto_front_of(population);
-        let pick = front[rng.random_range(0..front.len())];
-        &individuals[pick]
+        front[rng.random_range(0..front.len())]
     }
 }
 
@@ -750,6 +751,7 @@ mod tests {
 
     use super::*;
     use crate::encoding::{Bits, Floats};
+    use crate::individual::Individual;
 
     fn pop_with_fitness(fitnesses: &[f64]) -> Population<Bits> {
         Population::new(
@@ -774,7 +776,10 @@ mod tests {
         // size 3 = whole population ⇒ always the fittest
         let sel = Tournament::new(3);
         for _ in 0..10 {
-            assert_eq!(*sel.select(&pop, &mut rng).objective(), 9.0);
+            assert_eq!(
+                *pop.individuals()[sel.select(&pop, &mut rng)].objective(),
+                9.0
+            );
         }
     }
 
@@ -783,7 +788,7 @@ mod tests {
         let pop = pop_with_fitness(&[1.0, 2.0, 3.0]);
         let mut rng = StdRng::seed_from_u64(2);
         for _ in 0..50 {
-            let picked = Random.select(&pop, &mut rng);
+            let picked = &pop.individuals()[Random.select(&pop, &mut rng)];
             assert!((1.0..=3.0).contains(picked.objective()));
         }
     }
@@ -803,7 +808,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(3);
         for sel in &selectors {
             for _ in 0..20 {
-                let picked = sel.select(&pop, &mut rng);
+                let picked = &pop.individuals()[sel.select(&pop, &mut rng)];
                 assert!(*picked.objective() >= 1.0 && *picked.objective() <= 4.0);
             }
         }
@@ -815,7 +820,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(4);
         let sel = Truncation::new(2);
         for _ in 0..30 {
-            let f = *sel.select(&pop, &mut rng).objective();
+            let f = *pop.individuals()[sel.select(&pop, &mut rng)].objective();
             assert!(
                 f == 10.0 || f == 3.0,
                 "truncation picked {f}, expected top-2"
@@ -829,7 +834,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(5);
         let mut hits = [0usize; 3];
         for _ in 0..300 {
-            let f = *Roulette.select(&pop, &mut rng).objective();
+            let f = *pop.individuals()[Roulette.select(&pop, &mut rng)].objective();
             let idx = if f == -5.0 {
                 0
             } else if f == 1.0 {
@@ -851,7 +856,7 @@ mod tests {
         let pop = pop_with_fitness(&[0.0, 0.0, 0.0]);
         let mut rng = StdRng::seed_from_u64(6);
         for _ in 0..20 {
-            let f = *Roulette.select(&pop, &mut rng).objective();
+            let f = *pop.individuals()[Roulette.select(&pop, &mut rng)].objective();
             assert_eq!(f, 0.0);
         }
     }
@@ -877,7 +882,10 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(8);
         let cold = Boltzmann::new(0.01);
         for _ in 0..20 {
-            assert_eq!(*cold.select(&pop, &mut rng).objective(), 3.0);
+            assert_eq!(
+                *pop.individuals()[cold.select(&pop, &mut rng)].objective(),
+                3.0
+            );
         }
     }
 
@@ -901,7 +909,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(10);
         let sel = StochasticUniversal;
         for _ in 0..30 {
-            let f = *sel.select(&pop, &mut rng).objective();
+            let f = *pop.individuals()[sel.select(&pop, &mut rng)].objective();
             assert!((1.0..=4.0).contains(&f));
         }
     }
@@ -933,7 +941,7 @@ mod tests {
         let sel = ExponentialRank::new(0.5);
         let mut hits = [0usize; 3];
         for _ in 0..300 {
-            let f = *sel.select(&pop, &mut rng).objective();
+            let f = *pop.individuals()[sel.select(&pop, &mut rng)].objective();
             let idx = if f == 1.0 {
                 0
             } else if f == 2.0 {
@@ -959,10 +967,7 @@ mod tests {
         let mut a = StdRng::seed_from_u64(12);
         let mut b = StdRng::seed_from_u64(12);
         for _ in 0..20 {
-            assert_eq!(
-                *sel.select(&pop, &mut a).objective(),
-                *sel.select(&pop, &mut b).objective()
-            );
+            assert_eq!(sel.select(&pop, &mut a), sel.select(&pop, &mut b));
         }
     }
 
@@ -1003,7 +1008,10 @@ mod tests {
         let sel = Neighborhood::new(5);
         let mut rng = StdRng::seed_from_u64(13);
         for _ in 0..50 {
-            assert_eq!(*sel.select(&pop, &mut rng).objective(), 9.0);
+            assert_eq!(
+                *pop.individuals()[sel.select(&pop, &mut rng)].objective(),
+                9.0
+            );
         }
     }
 
@@ -1021,10 +1029,7 @@ mod tests {
         let mut a = StdRng::seed_from_u64(14);
         let mut b = StdRng::seed_from_u64(14);
         for _ in 0..20 {
-            assert_eq!(
-                *sel.select(&pop, &mut a).objective(),
-                *sel.select(&pop, &mut b).objective()
-            );
+            assert_eq!(sel.select(&pop, &mut a), sel.select(&pop, &mut b));
         }
     }
 
@@ -1036,7 +1041,7 @@ mod tests {
         let sel = Neighborhood::new(1);
         let mut rng = StdRng::seed_from_u64(15);
         for _ in 0..10 {
-            let f = *sel.select(&pop, &mut rng).objective();
+            let f = *pop.individuals()[sel.select(&pop, &mut rng)].objective();
             assert!(f.is_finite());
         }
     }
@@ -1078,11 +1083,10 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(1);
         let sel = ParetoTournament::new(pop.len());
         for _ in 0..64 {
-            let picked = sel.select(&pop, &mut rng);
+            let picked = pop.individuals()[sel.select(&pop, &mut rng)].objective();
             assert!(
-                is_front_member(picked.objective()),
-                "picked {:?} must be a front member",
-                picked.objective()
+                is_front_member(picked),
+                "picked {picked:?} must be a front member"
             );
         }
     }
@@ -1093,8 +1097,8 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(2);
         let sel = ParetoFrontSelection;
         for _ in 0..64 {
-            let picked = sel.select(&pop, &mut rng);
-            assert!(is_front_member(picked.objective()));
+            let picked = pop.individuals()[sel.select(&pop, &mut rng)].objective();
+            assert!(is_front_member(picked));
         }
     }
 
@@ -1107,16 +1111,13 @@ mod tests {
         let mut a = StdRng::seed_from_u64(3);
         let mut b = StdRng::seed_from_u64(3);
         for _ in 0..20 {
-            assert_eq!(
-                Random.select(&pop, &mut a).objective(),
-                Random.select(&pop, &mut b).objective()
-            );
+            assert_eq!(Random.select(&pop, &mut a), Random.select(&pop, &mut b));
         }
         let mut rng = StdRng::seed_from_u64(4);
         let mut saw_dominated = false;
         for _ in 0..64 {
-            let picked = Random.select(&pop, &mut rng);
-            if !is_front_member(picked.objective()) {
+            let picked = pop.individuals()[Random.select(&pop, &mut rng)].objective();
+            if !is_front_member(picked) {
                 saw_dominated = true;
                 break;
             }
@@ -1150,7 +1151,10 @@ mod tests {
                 .max_by(|a, b| a.1.objective().total_cmp(b.1.objective()))
                 .map_or(0, |(idx, _)| idx)
         });
-        assert_eq!(*fittest.select(&pop, &mut rng).objective(), 9.0);
+        assert_eq!(
+            *pop.individuals()[fittest.select(&pop, &mut rng)].objective(),
+            9.0
+        );
     }
 
     #[test]
