@@ -17,10 +17,11 @@ use crate::operator::{Cross, Mutate, Repair, Select, Survive};
 ///
 /// Holds everything that does not depend on the objective kind: the
 /// population, the operators and their rates, the repair strategy, the
-/// solution hook, and the run counters. Each engine adds its kind-specific state
-/// (the termination conditions, plus best-ever and stagnation tracking
-/// for scalar search), breeds and evaluates through the core, and hands
-/// the finished population to its own generation constructor.
+/// solution predicate, and the run counters. Each engine adds its
+/// kind-specific state (the termination conditions, plus best-ever and
+/// stagnation tracking for scalar search), breeds and evaluates
+/// through the core, and hands the finished population to its own
+/// generation constructor.
 pub(crate) struct EngineCore<G: Genome, F, R: Rng, O> {
     // Shared with each handed-out `Generation`: producing a generation
     // costs a refcount bump instead of a deep clone of the population.
@@ -320,7 +321,7 @@ macro_rules! engine_api {
             ///
             /// Unlike the [`crossover_rate`](Self::crossover_rate) builder,
             /// this takes `&mut self` so the rate can be changed between
-            /// generations, the hook adaptive schemes such as
+            /// generations, the adaptive schemes such as
             /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
             ///
             /// # Panics
@@ -338,7 +339,7 @@ macro_rules! engine_api {
             ///
             /// Unlike the [`mutation_rate`](Self::mutation_rate) builder,
             /// this takes `&mut self` so the rate can be changed between
-            /// generations, the hook adaptive schemes such as
+            /// generations, the adaptive schemes such as
             /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
             ///
             /// # Panics

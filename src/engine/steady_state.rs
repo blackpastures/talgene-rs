@@ -238,7 +238,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     ///
     /// Unlike the [`crossover_rate`](Self::crossover_rate) builder, this
     /// takes `&mut self` so the rate can be changed between steps, the
-    /// hook adaptive schemes such as
+    /// adaptive schemes such as
     /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
     ///
     /// # Panics
@@ -256,7 +256,7 @@ impl<G: Genome, F, R: Rng> SteadyStateEvolver<G, F, R> {
     ///
     /// Unlike the [`mutation_rate`](Self::mutation_rate) builder, this
     /// takes `&mut self` so the rate can be changed between steps, the
-    /// hook adaptive schemes such as
+    /// adaptive schemes such as
     /// [`AdaptiveRates`](crate::converge::AdaptiveRates) need.
     ///
     /// # Panics
