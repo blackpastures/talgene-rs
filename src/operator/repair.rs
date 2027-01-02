@@ -16,9 +16,9 @@ use crate::genome::Genome;
 /// `Repairable::repair` restores a built-in genome's own invariants
 /// inside [`Redraw`](crate::operator::Redraw), a `Repair` strategy
 /// enforces run-configured invariants on freshly bred genomes. It is
-/// the right tool for invariants the operators can break — a
+/// the right tool for invariants the operators can break (a
 /// segment-swap crossover on a [`Permutation`](crate::Permutation),
-/// say — and for encodings that cannot guarantee their invariants
+/// say) and for encodings that cannot guarantee their invariants
 /// themselves.
 ///
 /// The genome is passed and returned by value, so a strategy may
@@ -39,8 +39,8 @@ pub trait Repair<G: Genome, R: Rng>: std::fmt::Debug {
 ///
 /// [`RepairFn::new`] adapts any `Fn(G) -> G` closure that is `Send +
 /// Sync` into a strategy; a strategy that needs randomness implements
-/// [`Repair`] directly. The closure carries no `Debug` bound —
-/// closures implement neither `Debug` nor most other traits — so
+/// [`Repair`] directly. The closure carries no `Debug` bound
+/// (closures implement neither `Debug` nor most other traits), so
 /// [`Debug`](std::fmt::Debug) prints a fixed label instead.
 ///
 /// ```

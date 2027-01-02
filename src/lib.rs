@@ -36,14 +36,15 @@
 //! - [`Individual`] / [`Population`]: a genome paired with its cached
 //!   fitness. Fitness is computed once and never re-evaluated by selection
 //!   or comparisons.
-//! - [Operators](operator): [`Select`], [`Cross`], [`Mutate`] and
-//!   [`Survive`] are small, object-safe traits; the built-in
-//!   implementations cover selection (tournament, roulette, rank,
-//!   exponential-rank, neighborhood, …), recombination (single/multi
-//!   point, uniform, half-uniform, cycle, prefix-order, order-based,
-//!   arithmetic, blend, SBX), mutation (bit-flip, swap, shuffle,
-//!   inversion, Gaussian, polynomial, random redraw) and survival (elite
-//!   carry-over).
+//! - [Operators](operator): [`Select`], [`Cross`], [`Mutate`],
+//!   [`Survive`] and [`Repair`] are small, object-safe traits; the
+//!   built-in implementations cover selection (tournament, roulette,
+//!   rank, exponential-rank, neighborhood, …), recombination
+//!   (single/multi point, uniform, half-uniform, cycle, prefix-order,
+//!   order-based, arithmetic, blend, SBX), mutation (bit-flip, swap,
+//!   shuffle, inversion, Gaussian, polynomial, random redraw),
+//!   survival (elite carry-over) and repair (`RepairFn`, a closure
+//!   adapter).
 //! - [`Evolver`]: a fluent builder and an [`Iterator`] of
 //!   [`Generation`]s, with composable termination [`StopCondition`]s.
 //!   Out of the box it selects parents by tournament (size 2) and keeps
@@ -88,10 +89,11 @@
 //!
 //! Action traits carry the imperative verb of the method they call:
 //! [`Select::select`], [`Mutate::mutate`], [`Cross::cross`],
-//! [`Survive::survive`] and [`Migrate::migrate`]. The base marker
-//! ([`Genome`]) and the capability traits ([`Seq`], [`BitGenome`])
-//! keep noun names; the genome capability [`Repairable`] keeps its
-//! shipped name. Predicate traits ([`StopCondition`],
+//! [`Survive::survive`], [`Migrate::migrate`] and [`Repair::repair`].
+//! The base marker ([`Genome`]) and the capability traits ([`Seq`],
+//! [`BitGenome`]) keep noun names; the genome capability [`Repairable`]
+//! keeps its shipped name (its engine-side counterpart is the
+//! [`Repair`] operator). Predicate traits ([`StopCondition`],
 //! [`MultiObjectiveStopCondition`]) keep noun names, and a predicate
 //! trait's query method takes question form (`should_stop`).
 //!
